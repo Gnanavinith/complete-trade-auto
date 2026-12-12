@@ -57,7 +57,7 @@ class GeminiMarketAnalyst:
     def analyze_market(
         self,
         symbol: str = "BTCUSD",
-        price: float = 65000.0,
+        price: Optional[float] = None,
         regime: str = "TREND",
         rsi: float = 50.0,
         adx: float = 25.0,
@@ -70,6 +70,8 @@ class GeminiMarketAnalyst:
         """
         Runs deep AI market analysis over the latest quantitative parameters.
         """
+        if price is None or price <= 0:
+            raise ValueError("Live price is required for AI market analysis (no hardcoded fallback)")
         prompt = (
             f"You are a professional algorithmic cryptocurrency trading analyst for Bitcoin Perpetual futures on Delta Exchange.\n"
             f"Current quantitative market data:\n"

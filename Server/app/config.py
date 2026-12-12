@@ -47,13 +47,19 @@ class DeltaConfig:
     # Production: https://api.india.delta.exchange
     # Testnet: https://cdn-ind.testnet.deltaex.org
     base_url: str = field(init=False)
+    ws_url: str = field(init=False)
+    ws_heartbeat_timeout_sec: float = _f("WS_HEARTBEAT_TIMEOUT_SEC", 35.0)
+    ws_rest_fallback_sec: float = _f("WS_REST_FALLBACK_SEC", 10.0)
+    feed_stale_sec: float = _f("FEED_STALE_SEC", 5.0)
 
     def __post_init__(self):
         env_lower = self.env.strip().lower()
         if env_lower == "production":
             self.base_url = os.getenv("DELTA_BASE_URL", "https://api.india.delta.exchange")
+            self.ws_url = os.getenv("DELTA_WS_URL", "wss://public-socket.india.delta.exchange")
         else:
             self.base_url = os.getenv("DELTA_BASE_URL", "https://cdn-ind.testnet.deltaex.org")
+            self.ws_url = os.getenv("DELTA_WS_URL", "wss://socket-ind.testnet.deltaex.org")
 
 
 @dataclass
@@ -105,6 +111,9 @@ class StrategyConfig:
     smc_blocked_hours_utc: str = os.getenv("SMC_BLOCKED_HOURS_UTC", "")
     signal_cooldown_bars: int = _i("SIGNAL_COOLDOWN_BARS", 4)  # 4 x 15m = 1 hour cooldown after closed signal
     signal_expiry_bars: int = _i("SIGNAL_EXPIRY_BARS", 48)  # 48 x 15m = 12 hours max pending entry age
+    min_distance_to_zone_atr: float = _f("MIN_DISTANCE_TO_ZONE_ATR", 0.25)  # Min distance from entry on approach side
+    chase_protection_enabled: bool = _b("CHASE_PROTECTION_ENABLED", False)  # Optional chase protection
+    chase_protection_r: float = _f("CHASE_PROTECTION_R", 0.5)  # Cancel pending plan if price moves > 0.5R beyond entry without fill
 
 
 @dataclass

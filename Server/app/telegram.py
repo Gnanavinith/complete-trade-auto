@@ -245,12 +245,20 @@ class TelegramNotifier:
         rr = float(sig.get("rr_ratio", 2.0))
         reason = sig.get("reason", "SMC setup")
         tf = sig.get("timeframe", "15m")
+        status = str(sig.get("status", "PENDING_ENTRY")).upper()
         zone = sig.get("entry_zone")
         zone_line = (
             f"\nZone: {_fmt_price(zone[0])} - {_fmt_price(zone[1])} ({tf})"
             if isinstance(zone, (list, tuple)) and len(zone) == 2
             else f"\nTF: {tf}"
         )
+        plan_line = "\nPlan: LIMIT ORDER PLAN (manual entry)" if status == "PENDING_ENTRY" else ""
+        created_ts = sig.get("created_ts")
+        expiry_ts = sig.get("expiry_ts")
+        if expiry_ts is None and created_ts is not None:
+            bar_secs = 3600 if tf == "1h" else 900
+            expiry_ts = int(created_ts) + int(config.strategy.signal_expiry_bars) * bar_secs
+        expiry_line = f"\nExpiry: {_format_datetime(expiry_ts)}" if expiry_ts is not None else ""
         return (
             f"{emoji} BTC {direction}\n"
             f"Entry: {entry}\n"
@@ -258,8 +266,10 @@ class TelegramNotifier:
             f"TP1: {tp1} | TP2: {tp2}\n"
             f"RR: 1:{rr:.1f}\n"
             f"Reason: {reason}"
-            f"{zone_line}\n"
-            f"Time: {_format_datetime(sig.get('created_ts'))}"
+            f"{plan_line}"
+            f"{zone_line}"
+            f"{expiry_line}\n"
+            f"Time: {_format_datetime(created_ts)}"
         )
 
     @staticmethod
@@ -267,12 +277,13 @@ class TelegramNotifier:
         direction = str(sig.get("direction", "LONG")).upper()
         sig_id = sig.get("id", "")
         labels = {
-            "ENTRY_TOUCHED": "🎯 ENTRY ZONE TOUCHED",
+            "ENTRY_TOUCHED": "🎯 ENTRY ZONE REACHED",
             "TP1_HIT": "✅ TP1 HIT",
             "TP2_HIT": "🏆 TP2 HIT (FULL TARGET)",
             "SL_HIT": "🛑 STOP LOSS HIT",
             "INVALIDATED": "⚠️ SIGNAL INVALIDATED",
             "EXPIRED": "⌛ SIGNAL EXPIRED",
+            "CANCELLED": "🚫 CANCELLED - missed",
         }
         header = labels.get(event, f"ℹ️ {event}")
         realized = sig.get("realized_r")

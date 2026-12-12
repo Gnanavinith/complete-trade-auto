@@ -26,7 +26,7 @@ function deriveHeroState(activeSignal, latestSignal, cooldownRem, smcDiag, cfg, 
         ? (isLong ? spot - entry : entry - spot) / riskDist
         : null
 
-    const expiryAt = Number(activeSignal.created_ts || nowSec) + expiryBars * tfSecs
+    const expiryAt = Number(activeSignal.expiry_ts || (Number(activeSignal.created_ts || nowSec) + expiryBars * tfSecs))
     const timeToExpirySec = activeSignal.status === 'PENDING_ENTRY' ? Math.max(0, expiryAt - nowSec) : null
 
     if (activeSignal.status === 'PENDING_ENTRY') {
@@ -117,6 +117,8 @@ export default function HeroStatusCard({
   livePrice,
   nowSec,
   bucketEstimate,
+  feed,
+  feedIsStale,
 }) {
   const state = deriveHeroState(activeSignal, latestSignal, cooldownRem, smcDiag, cfg, livePrice, nowSec, loading)
   const sig = state.signal
@@ -132,6 +134,8 @@ export default function HeroStatusCard({
                 Current status
               </span>
               <Badge tone="warn">MANUAL ONLY</Badge>
+              {feedIsStale && <Badge tone="warn">STALE FEED</Badge>}
+              {feed?.rest_fallback_active && <Badge tone="warn">REST FALLBACK</Badge>}
               {sig ? <StatusPill status={sig.status} /> : <Badge tone="muted">Scanning</Badge>}
             </div>
             <h1 className="text-[1.75rem] sm:text-[2.5rem] font-semibold leading-[1.15] text-[var(--text)]">

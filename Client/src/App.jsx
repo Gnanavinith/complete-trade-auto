@@ -229,6 +229,20 @@ export default function App() {
               const norm = normalizeStatusResponse(msg.status)
               setStatus(norm)
               recordPrice(norm.price)
+            } else if (msg.type === 'price_tick' && msg.feed) {
+              setStatus((prev) => {
+                if (!prev) return prev
+                const nextPrice = msg.feed.last_price ?? prev.price
+                return {
+                  ...prev,
+                  price: nextPrice,
+                  bid: msg.feed.bid ?? prev.bid,
+                  ask: msg.feed.ask ?? prev.ask,
+                  mark_price: msg.feed.mark_price ?? prev.mark_price,
+                  feed: msg.feed,
+                }
+              })
+              if (msg.feed.last_price) recordPrice(msg.feed.last_price)
             } else if (msg.type === 'signal_update') {
               void fetchAll()
             }
@@ -315,6 +329,7 @@ export default function App() {
   }
 
   const btcPrice = Number(status?.price || 0)
+  const feed = status?.feed || null
   const activeSignal = status?.active_signal || null
   const latestSignal = activeSignal || status?.latest_signal || signals[0] || null
   const stats = status?.stats || {}
@@ -326,14 +341,23 @@ export default function App() {
     : 0
 
   const ageSec = lastUpdateTs !== null ? Math.max(0, nowSec - lastUpdateTs) : null
-  const connLabel = ageSec !== null && ageSec > 120
-    ? `Stale (${fmtDuration(ageSec)})`
+  const feedAgeSec = feed?.last_update_ts !== null && feed?.last_update_ts !== undefined
+    ? Math.max(0, nowSec - Number(feed.last_update_ts))
+    : (feed?.feed_age_sec ?? ageSec)
+  const feedIsStale = Boolean(status && (feed?.is_stale || (feedAgeSec !== null && feedAgeSec > 5)))
+  const latAvgMs = feed?.latency_avg_ms
+  const latP95Ms = feed?.latency_p95_ms
+
+  const connLabel = feedIsStale
+    ? `STALE FEED${feedAgeSec !== null ? ` (${fmtDuration(feedAgeSec)})` : ''}`
+    : feed?.rest_fallback_active
+    ? `REST Fallback${feedAgeSec !== null ? ` · ${Math.round(feedAgeSec)}s` : ''}`
     : wsState === 'live'
-    ? `Live${ageSec !== null ? ` · ${ageSec}s` : ''}`
+    ? `Live${feedAgeSec !== null ? ` · ${Math.round(feedAgeSec)}s` : ''}${latP95Ms !== null && latP95Ms !== undefined ? ` · p95 ${Math.round(latP95Ms)}ms` : ''}`
     : wsState === 'paused'
     ? 'Paused'
     : 'Reconnecting'
-  const connTone = ageSec !== null && ageSec > 120 ? 'warn' : wsState === 'live' ? 'long' : 'info'
+  const connTone = feedIsStale || feed?.rest_fallback_active ? 'warn' : wsState === 'live' ? 'long' : 'info'
 
   const resolvedCount = Number(stats.resolved_trades ?? (Number(stats.wins ?? 0) + Number(stats.losses ?? 0)))
   const lowSampleWinRate = resolvedCount < 30
@@ -392,15 +416,22 @@ export default function App() {
               livePrice={btcPrice}
               nowSec={nowSec}
               bucketEstimate={status?.bucket_estimate}
+              feed={feed}
+              feedIsStale={feedIsStale}
             />
 
             {/* 4-Item KPI Strip (constant geometry to minimize CLS) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               <StatCard
-                label="Mark Price"
+                label="Live BTC Price"
                 value={btcPrice > 0 ? money(btcPrice) : '—'}
+                badge={feedIsStale ? <Badge tone="warn">STALE FEED</Badge> : feed?.rest_fallback_active ? <Badge tone="warn">REST</Badge> : null}
                 sparkline={<MiniSparkline values={sparkValues} />}
-                sub={`${status?.symbol || 'BTCUSD'} · Bias ${smcDiag?.htf_bias ?? 'SCANNING'} · ${diag?.regime || 'REGIME'}`}
+                sub={`${status?.symbol || 'BTCUSD'} · ${
+                  latAvgMs !== null && latAvgMs !== undefined
+                    ? `Lat ${Math.round(latAvgMs)}ms / p95 ${Math.round(latP95Ms ?? latAvgMs)}ms`
+                    : `Bias ${smcDiag?.htf_bias ?? 'SCANNING'}`
+                } · ${diag?.regime || 'REGIME'}`}
               />
 
               <StatCard
@@ -471,7 +502,7 @@ export default function App() {
               />
             </div>
 
-            <RulesFiltersCard cfg={cfg} diag={diag} smcDiag={smcDiag} />
+            <RulesFiltersCard cfg={cfg} diag={diag} smcDiag={smcDiag} feed={feed} />
 
             <Suspense fallback={<PanelSkeleton />}>
               <PerformanceCharts signals={signals} />

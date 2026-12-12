@@ -23,6 +23,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from app.config import config
 from app.delta_client import make_delta_client
+from app.price_feed import PriceFeed
 from app.signal_engine import SignalOnlyEngine
 from app.backtest import Backtester, compute_cost_diagnostics
 from app.telegram import telegram_notifier
@@ -41,12 +42,14 @@ log = logging.getLogger("main")
 
 # Force paper/read-only client in Phase 1
 client = make_delta_client(config.delta)
-signal_engine = SignalOnlyEngine(config, client)
+price_feed = PriceFeed(config, client, notifier=telegram_notifier, symbol=config.strategy.symbol)
+signal_engine = SignalOnlyEngine(config, client, price_feed=price_feed)
 
 log.info(
-    "Phase 1 Signal-Only Mode active | Delta env=%s base_url=%s execution_enabled=%s telegram_configured=%s",
+    "Phase 1 Signal-Only Mode active | Delta env=%s base_url=%s ws_url=%s execution_enabled=%s telegram_configured=%s",
     config.delta.env,
     config.delta.base_url,
+    config.delta.ws_url,
     config.execution_enabled,
     telegram_notifier.is_configured(),
 )
@@ -55,6 +58,33 @@ _ws_clients: list[WebSocket] = []
 engine_task: asyncio.Task | None = None
 _started_at: float = time.time()
 _last_cycle_at: float | None = None
+_engine_lock: asyncio.Lock | None = None
+_candle_close_event: asyncio.Event | None = None
+_pending_closed_candle_ts: int | None = None
+
+
+def _get_engine_lock() -> asyncio.Lock:
+    global _engine_lock
+    if _engine_lock is None:
+        _engine_lock = asyncio.Lock()
+    return _engine_lock
+
+
+def _get_candle_close_event() -> asyncio.Event:
+    global _candle_close_event
+    if _candle_close_event is None:
+        _candle_close_event = asyncio.Event()
+    return _candle_close_event
+
+
+def seconds_until_next_15m_close(now_ts: float | None = None, offset_sec: int = 3) -> float:
+    """Return seconds until next HH:MM:03 UTC for :00/:15/:30/:45."""
+    now = time.time() if now_ts is None else float(now_ts)
+    current_bucket = int(now // 900) * 900
+    target = current_bucket + offset_sec
+    if now >= target:
+        target += 900
+    return max(0.5, target - now)
 
 
 async def _persist_if_signal(cycle_result: dict):
@@ -66,30 +96,109 @@ async def _persist_if_signal(cycle_result: dict):
         "signal_sl_hit",
         "signal_invalidated",
         "signal_expired",
+        "signal_cancelled",
         "monitoring_active",
     ):
         await save_signal_to_db(sig)
 
 
+async def _run_slow_scan_async(closed_candle_ts: int | None = None, force: bool = False) -> dict:
+    global _last_cycle_at
+    async with _get_engine_lock():
+        cycle_result = await asyncio.to_thread(
+            signal_engine.run_slow_scan,
+            None,
+            closed_candle_ts,
+            force,
+        )
+        _last_cycle_at = time.time()
+        log.info("Slow SMC scan: action=%s reason=%s", cycle_result.get("action"), cycle_result.get("reason", ""))
+        await _persist_if_signal(cycle_result)
+        await _broadcast({"type": "signal_update", "result": cycle_result})
+        return cycle_result
+
+
+async def _on_price_tick(snap: dict):
+    global _last_cycle_at
+    if signal_engine.signal_logger.get_active_signal() is not None:
+        async with _get_engine_lock():
+            tick_result = await asyncio.to_thread(signal_engine.run_fast_tick)
+            _last_cycle_at = time.time()
+            if tick_result.get("event"):
+                log.info("Fast path event: %s | action=%s", tick_result.get("event"), tick_result.get("action"))
+                await _persist_if_signal(tick_result)
+                await _broadcast({"type": "signal_update", "result": tick_result})
+    if _ws_clients:
+        await _broadcast({"type": "price_tick", "feed": price_feed.get_metrics()})
+
+
+async def _on_15m_candle_close(closed_ts: int):
+    global _pending_closed_candle_ts
+    _pending_closed_candle_ts = closed_ts
+    _get_candle_close_event().set()
+
+
 async def signal_loop():
-    log.info("Starting SignalOnlyEngine background loop (read-only BTCUSD)...")
+    """
+    Two-speed engine coordinator:
+    - Slow path runs on 15m candle close (WS candlestick event or HH:MM:03 UTC at :00/:15/:30/:45).
+    - Fast path runs on throttled WS ticks (<=1/s) while PENDING_ENTRY or ACTIVE, with 1s safety check.
+    """
+    global _last_cycle_at, _pending_closed_candle_ts
+    log.info("Starting Two-Speed SignalOnlyEngine loop (15m close slow path + 1Hz tick fast path)...")
     try:
-        signal_engine.initialize()
+        await asyncio.to_thread(signal_engine.initialize)
     except Exception as e:
         log.error("Signal engine initialization error: %s", e)
 
+    # Wait briefly for initial WS price before running boot scan
+    for _ in range(30):
+        if price_feed.last_price is not None:
+            break
+        await asyncio.sleep(0.1)
+
+    try:
+        await _run_slow_scan_async(force=True)
+    except Exception as e:
+        log.error("Initial slow scan error: %s", e)
+
+    evt = _get_candle_close_event()
     while True:
         try:
-            cycle_result = signal_engine.run_cycle()
-            global _last_cycle_at
-            _last_cycle_at = time.time()
-            log.info("Signal cycle: action=%s reason=%s", cycle_result.get("action"), cycle_result.get("reason", ""))
-            await _persist_if_signal(cycle_result)
-            await _broadcast({"type": "signal_update", "result": cycle_result})
-        except Exception as e:
-            log.error("Error in signal loop: %s", e)
+            has_active = signal_engine.signal_logger.get_active_signal() is not None
+            wait_sec = 1.0 if has_active else seconds_until_next_15m_close(offset_sec=3)
+            triggered_by_ws = False
+            try:
+                await asyncio.wait_for(evt.wait(), timeout=wait_sec)
+                triggered_by_ws = True
+            except asyncio.TimeoutError:
+                pass
 
-        await asyncio.sleep(60)
+            if triggered_by_ws:
+                evt.clear()
+                closed_ts = _pending_closed_candle_ts
+                _pending_closed_candle_ts = None
+                await _run_slow_scan_async(closed_candle_ts=closed_ts, force=False)
+            elif has_active:
+                # 1s safety fast-path check for expiry/stale feed when active signal exists
+                async with _get_engine_lock():
+                    tick_result = await asyncio.to_thread(signal_engine.run_fast_tick)
+                    _last_cycle_at = time.time()
+                    if tick_result.get("event"):
+                        await _persist_if_signal(tick_result)
+                        await _broadcast({"type": "signal_update", "result": tick_result})
+                # Check if 15m boundary also arrived
+                if seconds_until_next_15m_close(offset_sec=3) > 895:
+                    await _run_slow_scan_async(force=False)
+            else:
+                # HH:MM:03 UTC boundary reached
+                await _run_slow_scan_async(force=False)
+
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            log.error("Error in two-speed signal loop: %s", e)
+            await asyncio.sleep(2.0)
 
 
 async def _broadcast(payload: dict):
@@ -127,10 +236,21 @@ async def lifespan(app: FastAPI):
         log.warning("Could not hydrate Telegram subscribers from MongoDB: %s", e)
 
     global engine_task
+    price_feed.set_callbacks(
+        on_tick=_on_price_tick,
+        on_candle_close=_on_15m_candle_close,
+        tick_throttle_sec=1.0,
+    )
+    await price_feed.start()
     engine_task = asyncio.create_task(signal_loop())
     yield
     if engine_task:
         engine_task.cancel()
+        try:
+            await engine_task
+        except asyncio.CancelledError:
+            pass
+    await price_feed.stop()
     await close_mongo()
 
 
@@ -255,17 +375,31 @@ def get_status():
         except Exception:
             bucket_estimate = None
 
+    feed_metrics = price_feed.get_metrics()
+    live_price = feed_metrics.get("last_price")
+    if live_price is not None:
+        signal_engine.last_price = float(live_price)
+
+    diag = dict(signal_engine.last_diagnostic or {})
+    if feed_metrics.get("is_stale"):
+        diag.setdefault("feed_status", "STALE FEED")
+
     return {
         "mode": "SIGNAL_ONLY",
+        "loop_mode": "TWO_SPEED",
         "execution_enabled": config.execution_enabled,
         "symbol": signal_engine.btc_symbol,
-        "price": signal_engine.last_price,
+        "price": live_price,
+        "bid": feed_metrics.get("bid"),
+        "ask": feed_metrics.get("ask"),
+        "mark_price": feed_metrics.get("mark_price"),
+        "feed": feed_metrics,
         "active_signal": active_signal,
         "latest_signal": latest_signal,
         "bucket_estimate": bucket_estimate,
         "stats": stats,
         "smc": signal_engine.smc_strategy.last_signal.to_dict() if signal_engine.smc_strategy.last_signal else None,
-        "diagnostic": signal_engine.last_diagnostic,
+        "diagnostic": diag,
         "telegram_configured": telegram_notifier.is_configured(),
         "cooldown_until_ts": signal_engine.last_cooldown_until_ts,
         "seconds_since_last_cycle": round(time.time() - _last_cycle_at, 1) if _last_cycle_at else None,
@@ -310,6 +444,15 @@ def get_config():
             "max_cost_r": config.risk.max_cost_r,
             "cooldown_bars": config.strategy.signal_cooldown_bars,
             "expiry_bars": config.strategy.signal_expiry_bars,
+            "min_distance_to_zone_atr": config.strategy.min_distance_to_zone_atr,
+            "chase_protection_enabled": config.strategy.chase_protection_enabled,
+            "chase_protection_r": config.strategy.chase_protection_r,
+        },
+        "feed": {
+            "ws_url": config.delta.ws_url,
+            "stale_threshold_sec": config.delta.feed_stale_sec,
+            "rest_fallback_sec": config.delta.ws_rest_fallback_sec,
+            "heartbeat_timeout_sec": config.delta.ws_heartbeat_timeout_sec,
         },
         "telegram": {
             "configured": telegram_notifier.is_configured(),
@@ -340,9 +483,13 @@ def signal_stats():
 @app.post("/signals/scan")
 async def scan_signals_now():
     """Trigger an immediate read-only SMC market analysis cycle (never executes orders)."""
-    cycle_result = signal_engine.run_cycle()
-    await _persist_if_signal(cycle_result)
-    await _broadcast({"type": "signal_update", "result": cycle_result})
+    if price_feed.last_price is None:
+        try:
+            ticker = await asyncio.to_thread(client.get_ticker, signal_engine.btc_symbol)
+            price_feed.ingest_rest_ticker(ticker)
+        except Exception:
+            pass
+    cycle_result = await _run_slow_scan_async(force=True)
     return cycle_result
 
 
@@ -441,20 +588,17 @@ async def telegram_webhook(update: dict):
 
 @app.get("/symbols")
 def symbols():
-    """Read-only BTCUSD price feed for chart/header display."""
-    price = signal_engine.last_price or 0.0
-    try:
-        df = client.get_candles(symbol=signal_engine.btc_symbol, resolution="15m", limit=5)
-        if not df.empty:
-            price = float(df["close"].iloc[-1])
-            signal_engine.last_price = price
-    except Exception:
-        pass
-
+    """Read-only BTCUSD price feed for chart/header display (single price source of truth)."""
+    feed_metrics = price_feed.get_metrics()
     active = signal_engine.signal_logger.get_active_signal()
     return [{
         "symbol": signal_engine.btc_symbol,
-        "price": price,
+        "price": feed_metrics.get("last_price"),
+        "bid": feed_metrics.get("bid"),
+        "ask": feed_metrics.get("ask"),
+        "mark_price": feed_metrics.get("mark_price"),
+        "feed_age_sec": feed_metrics.get("feed_age_sec"),
+        "is_stale": feed_metrics.get("is_stale"),
         "active_signal": 1 if active else 0,
     }]
 
@@ -554,6 +698,39 @@ def get_last_decision():
     return signal_engine.last_diagnostic if signal_engine.last_diagnostic else {"status": "no_cycle_run_yet"}
 
 
+def _compute_ai_analysis():
+    from app.ai_analyst import ai_analyst
+    from app.indicators import rsi, adx, ema
+    from app.regime import detect_regime
+
+    df_15m = price_feed.get_closed_candles("15m")
+    if df_15m.empty:
+        df_15m = client.get_candles(symbol=signal_engine.btc_symbol, resolution="15m", limit=50)
+
+    price = price_feed.last_price
+    if price is None and not df_15m.empty:
+        price = float(df_15m["close"].iloc[-1])
+    if price is None or price <= 0:
+        raise RuntimeError("Live price feed unavailable; cannot run AI analysis.")
+
+    rsi_val = float(rsi(df_15m["close"], 14).iloc[-1]) if len(df_15m) >= 15 else 50.0
+    adx_val = float(adx(df_15m, 14).iloc[-1]) if len(df_15m) >= 15 else 25.0
+    ema9 = float(ema(df_15m["close"], 9).iloc[-1]) if len(df_15m) >= 9 else price
+    ema21 = float(ema(df_15m["close"], 21).iloc[-1]) if len(df_15m) >= 21 else price
+    regime = detect_regime(df_15m).value if len(df_15m) >= 30 else "UNKNOWN"
+
+    return ai_analyst.analyze_market(
+        symbol=signal_engine.btc_symbol,
+        price=price,
+        regime=regime,
+        rsi=rsi_val,
+        adx=adx_val,
+        ema_fast=ema9,
+        ema_slow=ema21,
+        trend_1h="BULLISH" if ema9 > ema21 else "BEARISH",
+    )
+
+
 @app.get("/ai-analysis")
 def get_ai_analysis():
     """Returns the latest Google Gemini market intelligence analysis."""
@@ -562,26 +739,7 @@ def get_ai_analysis():
         return {"success": True, "analysis": ai_analyst.latest_analysis}
 
     try:
-        df_15m = client.get_candles(symbol=signal_engine.btc_symbol, resolution="15m", limit=50)
-        price = float(df_15m["close"].iloc[-1]) if not df_15m.empty else 65000.0
-        from app.indicators import rsi, adx, ema
-        rsi_val = float(rsi(df_15m["close"], 14).iloc[-1]) if not df_15m.empty else 50.0
-        adx_val = float(adx(df_15m, 14).iloc[-1]) if not df_15m.empty else 25.0
-        ema9 = float(ema(df_15m["close"], 9).iloc[-1]) if not df_15m.empty else price
-        ema21 = float(ema(df_15m["close"], 21).iloc[-1]) if not df_15m.empty else price
-        from app.regime import detect_regime
-        regime = detect_regime(df_15m).value if not df_15m.empty else "TREND"
-
-        analysis = ai_analyst.analyze_market(
-            symbol=signal_engine.btc_symbol,
-            price=price,
-            regime=regime,
-            rsi=rsi_val,
-            adx=adx_val,
-            ema_fast=ema9,
-            ema_slow=ema21,
-            trend_1h="BULLISH" if ema9 > ema21 else "BEARISH",
-        )
+        analysis = _compute_ai_analysis()
         return {"success": True, "analysis": analysis}
     except Exception as e:
         return {"success": False, "error": str(e)}
@@ -592,26 +750,7 @@ def generate_ai_analysis(send_notifications: bool = False):
     """Generates fresh Google Gemini market analysis."""
     from app.ai_analyst import ai_analyst
     try:
-        df_15m = client.get_candles(symbol=signal_engine.btc_symbol, resolution="15m", limit=50)
-        price = float(df_15m["close"].iloc[-1]) if not df_15m.empty else 65000.0
-        from app.indicators import rsi, adx, ema
-        rsi_val = float(rsi(df_15m["close"], 14).iloc[-1]) if not df_15m.empty else 50.0
-        adx_val = float(adx(df_15m, 14).iloc[-1]) if not df_15m.empty else 25.0
-        ema9 = float(ema(df_15m["close"], 9).iloc[-1]) if not df_15m.empty else price
-        ema21 = float(ema(df_15m["close"], 21).iloc[-1]) if not df_15m.empty else price
-        from app.regime import detect_regime
-        regime = detect_regime(df_15m).value if not df_15m.empty else "TREND"
-
-        analysis = ai_analyst.analyze_market(
-            symbol=signal_engine.btc_symbol,
-            price=price,
-            regime=regime,
-            rsi=rsi_val,
-            adx=adx_val,
-            ema_fast=ema9,
-            ema_slow=ema21,
-            trend_1h="BULLISH" if ema9 > ema21 else "BEARISH",
-        )
+        analysis = _compute_ai_analysis()
 
         dispatch_result = None
         if send_notifications:

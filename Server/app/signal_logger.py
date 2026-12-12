@@ -79,7 +79,7 @@ class SignalLogger:
         active = [s for s in all_sigs if s.get("status") in ("PENDING_ENTRY", "ACTIVE")]
         closed_outcomes = ("TP1_HIT", "TP2_HIT", "SL_HIT")
         resolved_trades = [s for s in all_sigs if s.get("status") in closed_outcomes]
-        expired = [s for s in all_sigs if s.get("status") in ("EXPIRED", "INVALIDATED")]
+        expired = [s for s in all_sigs if s.get("status") in ("EXPIRED", "INVALIDATED", "CANCELLED")]
 
         wins = [s for s in resolved_trades if float(s.get("realized_r") or 0.0) > 0]
         losses = [s for s in resolved_trades if float(s.get("realized_r") or 0.0) <= 0]

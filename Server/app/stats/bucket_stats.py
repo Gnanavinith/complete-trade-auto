@@ -24,7 +24,7 @@ from app.config import StatsConfig, config
 log = logging.getLogger("stats.bucket_stats")
 
 RESOLVED_OUTCOMES = ("TP1_HIT", "TP2_HIT", "SL_HIT")
-EXPIRED_OUTCOMES = ("EXPIRED", "INVALIDATED")
+EXPIRED_OUTCOMES = ("EXPIRED", "INVALIDATED", "CANCELLED")
 
 
 def _betacf(a: float, b: float, x: float) -> float:

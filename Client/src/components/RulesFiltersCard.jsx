@@ -1,13 +1,26 @@
 import { useState } from 'react'
 import Card from './ui/Card.jsx'
 import { IndicatorValue } from './ui/Tooltip.jsx'
+import { money } from '../utils/formatters.js'
 
-export default function RulesFiltersCard({ cfg, diag, smcDiag }) {
+export default function RulesFiltersCard({ cfg, diag, smcDiag, feed }) {
   const [open, setOpen] = useState(false)
 
   const rows = [
     { label: 'HTF Bias (4H / 1H)', val: smcDiag?.htf_bias ?? 'SCANNING' },
     { label: 'Regime Filter', val: diag?.regime || 'SCANNING' },
+    {
+      label: 'Feed & Latency',
+      val: feed
+        ? `${feed.feed_status || 'LIVE'} (${feed.feed_source || 'ws'}) · Age ${feed.feed_age_sec !== null && feed.feed_age_sec !== undefined ? `${Number(feed.feed_age_sec).toFixed(1)}s` : '—'} · Avg ${feed.latency_avg_ms !== null && feed.latency_avg_ms !== undefined ? `${Math.round(feed.latency_avg_ms)}ms` : '—'} / p95 ${feed.latency_p95_ms !== null && feed.latency_p95_ms !== undefined ? `${Math.round(feed.latency_p95_ms)}ms` : '—'}`
+        : 'Initializing',
+    },
+    {
+      label: 'Bid / Ask / Mark',
+      val: feed
+        ? `${feed.bid ? money(feed.bid) : '—'} / ${feed.ask ? money(feed.ask) : '—'} / ${feed.mark_price ? money(feed.mark_price) : '—'}`
+        : '—',
+    },
     {
       label: 'Entry Mode',
       val: cfg?.smc?.entry_order_type === 'limit'

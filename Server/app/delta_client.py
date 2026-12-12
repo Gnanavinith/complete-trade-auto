@@ -293,12 +293,16 @@ class DeltaClient:
             end = int(time.time())
         if start is None:
             mult = 900  # 15m default
-            if resolution == "1h":
+            if resolution == "4h":
+                mult = 14400
+            elif resolution == "1h":
                 mult = 3600
             elif resolution == "1d":
                 mult = 86400
             elif resolution == "1m":
                 mult = 60
+            elif resolution == "5m":
+                mult = 300
             start = end - (limit * mult)
 
         params: Dict[str, Any] = {

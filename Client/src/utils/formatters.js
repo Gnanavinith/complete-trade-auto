@@ -49,6 +49,8 @@ export function statusMeta(st) {
       return { tone: 'muted', label: 'Expired', glyph: '—' }
     case 'INVALIDATED':
       return { tone: 'muted', label: 'Invalidated', glyph: '—' }
+    case 'CANCELLED':
+      return { tone: 'muted', label: 'Cancelled', glyph: '—' }
     default:
       return { tone: 'muted', label: st || 'Unknown', glyph: '•' }
   }
