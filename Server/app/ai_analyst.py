@@ -8,9 +8,11 @@ import os
 import time
 import logging
 import requests
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 log = logging.getLogger("ai_analyst")
+
+AI_DISCLAIMER = "AI commentary - not a signal"
 
 
 class GeminiMarketAnalyst:
@@ -30,11 +32,21 @@ class GeminiMarketAnalyst:
 
         models_to_try = [self.model, self.fallback_model]
         payload = {
+            "systemInstruction": {
+                "parts": [{
+                    "text": (
+                        "You are a risk and market-regime observer. Describe current volatility, "
+                        "regime conditions, and scheduled macro event risks ONLY. "
+                        "Do NOT forecast price direction, do NOT give price targets, and do NOT give "
+                        "any trade instructions (no buy/sell/long/short/entry/stop/TP recommendations)."
+                    )
+                }]
+            },
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
-                "temperature": 0.3,
+                "temperature": 0.2,
                 "maxOutputTokens": 600,
-            }
+            },
         }
 
         for model_name in models_to_try:
@@ -63,107 +75,127 @@ class GeminiMarketAnalyst:
         adx: float = 25.0,
         ema_fast: float = 0.0,
         ema_slow: float = 0.0,
-        trend_1h: str = "BULLISH",
+        trend_1h: str = "NEUTRAL",
         score: float = 0.0,
         orderbook: Optional[Dict[str, Any]] = None,
+        atr_val: float = 0.0,
+        upcoming_events: Optional[List[Dict[str, Any]]] = None,
+        event_state: Optional[Dict[str, Any]] = None,
+        shock_state: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
-        Runs deep AI market analysis over the latest quantitative parameters.
+        Runs advisory-only AI commentary over regime, volatility, shock state, and upcoming macro events.
+        Never produces trading signals, forecasts, targets, or instructions.
         """
         if price is None or price <= 0:
             raise ValueError("Live price is required for AI market analysis (no hardcoded fallback)")
+
+        ev_list = upcoming_events or []
+        if ev_list:
+            ev_lines = "\n".join(
+                f"  - {e.get('iso_utc', '')} | {e.get('type', 'OTHER')} ({e.get('action', 'WARN')}): {e.get('label', '')}"
+                for e in ev_list[:8]
+            )
+        else:
+            ev_lines = "  - None scheduled in upcoming window"
+
+        active_ev = (event_state or {}).get("primary_event")
+        active_ev_str = (
+            f"{(event_state or {}).get('action', 'NONE')} ({active_ev.get('label', '')})"
+            if active_ev
+            else (event_state or {}).get("action", "NONE")
+        )
+        shock_active = bool((shock_state or {}).get("active"))
+        shock_triggers = (shock_state or {}).get("triggers") or []
+        shock_str = f"ACTIVE ({', '.join(shock_triggers)})" if shock_active else "NORMAL (inactive)"
+
         prompt = (
-            f"You are a professional algorithmic cryptocurrency trading analyst for Bitcoin Perpetual futures on Delta Exchange.\n"
-            f"Current quantitative market data:\n"
-            f"- Symbol: {symbol}\n"
-            f"- Current Price: ${price:,.2f}\n"
+            f"Analyze current market-risk conditions for {symbol} (commentary only; NO forecasts, NO price targets, NO trade instructions):\n"
+            f"- Spot/Mark Reference: ${price:,.2f}\n"
             f"- Market Regime: {regime}\n"
-            f"- 15m RSI(14): {rsi:.1f}\n"
-            f"- 15m ADX(14): {adx:.1f} (Trend strength)\n"
-            f"- EMA Cross: Fast(9)=${ema_fast:,.2f} vs Slow(21)=${ema_slow:,.2f}\n"
-            f"- 1h Higher Timeframe Trend: {trend_1h}\n"
-            f"- Strategy Aggregator Signal Score: {score:+.2f} (-1.0 max short to +1.0 max long)\n\n"
-            f"Provide a structured analysis in exactly the following format:\n"
-            f"BIAS: [BULLISH | BEARISH | NEUTRAL]\n"
-            f"CONFIDENCE: [e.g. 80%]\n"
-            f"KEY_SUPPORT: [e.g. $89,500]\n"
-            f"KEY_RESISTANCE: [e.g. $91,800]\n"
-            f"SUMMARY: [One concise sentence summarizing the market stance]\n"
+            f"- 15m ATR(14): ${atr_val:,.2f} | ADX(14): {adx:.1f} | RSI(14): {rsi:.1f}\n"
+            f"- Active Event Window State: {active_ev_str}\n"
+            f"- Volatility-Shock Guard State: {shock_str}\n"
+            f"- Upcoming Macro Events (next 7d):\n{ev_lines}\n\n"
+            f"Respond in exactly this format (strictly observational, zero directional forecasts or trade targets):\n"
+            f"REGIME_STATE: [CONSOLIDATION | TRENDING | VOLATILE | QUIET]\n"
+            f"EVENT_RISK_NOTES: [One concise paragraph describing the active event/shock state, upcoming macro calendar risks, and current volatility/regime conditions. Do NOT predict direction, give targets, or give trade advice.]\n"
+            f"SUMMARY: [One neutral sentence summarizing volatility and event-risk posture.]\n"
             f"INSIGHTS:\n"
-            f"- [Bullet 1: Momentum & indicators evaluation]\n"
-            f"- [Bullet 2: Support/Resistance & liquidity takeaway]\n"
-            f"- [Bullet 3: Tactical advice for the automated bot (e.g. buy dips, hold flat, trail SL)]\n"
+            f"- [Bullet 1: Volatility & ATR/ADX condition observation]\n"
+            f"- [Bullet 2: Macro event calendar timing observation]\n"
+            f"- [Bullet 3: Shock-guard / liquidity-risk posture]\n"
         )
 
         raw_text = self._call_gemini(prompt)
 
-        bias = "NEUTRAL"
-        confidence = "70%"
-        key_support = f"${price * 0.98:,.0f}"
-        key_resistance = f"${price * 1.02:,.0f}"
-        summary = f"BTC trading at ${price:,.2f} in {regime} regime."
-        insights = []
+        regime_state = regime
+        event_risk_notes = ""
+        summary = f"{symbol} at ${price:,.2f} in {regime} regime (ATR ${atr_val:,.2f}, ADX {adx:.1f})."
+        insights: List[str] = []
 
         if raw_text:
-            lines = raw_text.splitlines()
-            for line in lines:
+            for line in raw_text.splitlines():
                 l = line.strip()
-                if l.startswith("BIAS:"):
-                    bias = l.replace("BIAS:", "").strip().upper()
-                elif l.startswith("CONFIDENCE:"):
-                    confidence = l.replace("CONFIDENCE:", "").strip()
-                elif l.startswith("KEY_SUPPORT:"):
-                    key_support = l.replace("KEY_SUPPORT:", "").strip()
-                elif l.startswith("KEY_RESISTANCE:"):
-                    key_resistance = l.replace("KEY_RESISTANCE:", "").strip()
+                if l.startswith("REGIME_STATE:"):
+                    regime_state = l.replace("REGIME_STATE:", "").strip().upper()
+                elif l.startswith("EVENT_RISK_NOTES:"):
+                    event_risk_notes = l.replace("EVENT_RISK_NOTES:", "").strip()
                 elif l.startswith("SUMMARY:"):
                     summary = l.replace("SUMMARY:", "").strip()
                 elif l.startswith("- ") or l.startswith("• "):
                     insights.append(l[2:].strip())
 
-        if not insights and raw_text:
-            insights = [line.strip() for line in raw_text.splitlines() if line.strip() and not line.startswith(("BIAS:", "CONFIDENCE:", "KEY_", "SUMMARY:"))][:3]
+        if not event_risk_notes:
+            next_ev_txt = (
+                f"Next scheduled event: {ev_list[0].get('label')} at {ev_list[0].get('iso_utc')} ({ev_list[0].get('action')})."
+                if ev_list
+                else "No upcoming macro events loaded in the next 7 days."
+            )
+            event_risk_notes = (
+                f"Current regime is {regime} with 15m ATR(14) at ${atr_val:,.2f} and ADX(14) at {adx:.1f}. "
+                f"Event window state: {active_ev_str}; volatility-shock guard: {shock_str}. {next_ev_txt}"
+            )
 
         if not insights:
             insights = [
-                f"Market regime identified as {regime} with ADX at {adx:.1f}.",
-                f"RSI currently at {rsi:.1f} indicates {'overbought' if rsi > 70 else 'oversold' if rsi < 30 else 'balanced'} momentum.",
-                f"Strategy signal score is {score:+.2f} with 1h higher-timeframe {trend_1h}.",
+                f"Regime classified as {regime} with ADX(14)={adx:.1f} and ATR(14)=${atr_val:,.2f}.",
+                f"Event-risk window status: {active_ev_str} ({len(ev_list)} upcoming event(s) in 7d).",
+                f"Volatility-shock guard is {shock_str}.",
             ]
 
         analysis = {
+            "disclaimer": AI_DISCLAIMER,
             "symbol": symbol,
             "price": price,
             "regime": regime,
-            "bias": bias,
-            "confidence": confidence,
-            "key_support": key_support,
-            "key_resistance": key_resistance,
+            "regime_state": regime_state,
+            "event_risk_notes": event_risk_notes,
             "summary": summary,
             "insights": insights,
-            "raw_text": raw_text or summary,
+            "event_state": active_ev_str,
+            "shock_active": shock_active,
+            "upcoming_events_count": len(ev_list),
+            "raw_text": raw_text or event_risk_notes,
             "timestamp": int(time.time()),
             "iso_time": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()),
             "model": self.model,
         }
 
         self.latest_analysis = analysis
-        log.info("Gemini AI Market Analysis completed: Bias=%s (%s), Summary=%s", bias, confidence, summary)
+        log.info("Gemini AI Risk Commentary completed (advisory only): %s", summary)
         return analysis
 
     def format_for_messenger(self, analysis: Dict[str, Any]) -> str:
-        """Formats analysis for Telegram Bot messaging."""
-        bias_emoji = "🟢" if "BULL" in analysis.get("bias", "") else "🔴" if "BEAR" in analysis.get("bias", "") else "🟡"
+        """Formats risk-only commentary for Telegram Bot messaging."""
         insights_str = "\n".join([f"• {i}" for i in analysis.get("insights", [])])
-
         return (
-            f"🤖 AI MARKET INTELLIGENCE (Google Gemini)\n\n"
+            f"🤖 {analysis.get('disclaimer', AI_DISCLAIMER).upper()}\n\n"
             f"Asset: {analysis.get('symbol')} (${analysis.get('price', 0):,.2f})\n"
-            f"Stance: {bias_emoji} {analysis.get('bias')} ({analysis.get('confidence')})\n"
-            f"Regime: {analysis.get('regime')}\n"
-            f"Levels: Supp {analysis.get('key_support')} | Res {analysis.get('key_resistance')}\n\n"
-            f"Summary: {analysis.get('summary')}\n\n"
-            f"Key Insights:\n{insights_str}\n\n"
+            f"Regime: {analysis.get('regime')} | Shock: {'ACTIVE' if analysis.get('shock_active') else 'NORMAL'}\n"
+            f"Event Window: {analysis.get('event_state', 'NONE')}\n\n"
+            f"Event Risk Notes: {analysis.get('event_risk_notes', analysis.get('summary', ''))}\n\n"
+            f"Observations:\n{insights_str}\n\n"
             f"{analysis.get('iso_time')}"
         )
 

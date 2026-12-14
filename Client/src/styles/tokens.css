@@ -24,6 +24,15 @@
   --shadow-sm: 0 1px 2px rgba(17, 21, 28, 0.04);
   --shadow-md: 0 4px 14px rgba(17, 21, 28, 0.06);
 
+  /* Header, Layout & Z-Index Scale */
+  --header-h: 72px;
+  --header-bg: rgba(246, 247, 249, 0.96);
+  --container-max: 1280px;
+  --grid-gap-sm: 16px;
+  --grid-gap-lg: 24px;
+  --z-header: 30;
+  --z-modal: 50;
+
   /* Fonts & Type Scale */
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -71,6 +80,7 @@
     --info-bg: #14213D;
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
     --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.36);
+    --header-bg: rgba(12, 15, 20, 0.96);
   }
 }
 
@@ -97,5 +107,6 @@
   --info-bg: #14213D;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
   --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.36);
+  --header-bg: rgba(12, 15, 20, 0.96);
 }
 

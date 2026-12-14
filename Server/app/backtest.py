@@ -23,15 +23,19 @@ import pandas as pd
 
 from app.config import RiskConfig, StrategyConfig, config
 from app.delta_client import DeltaClient, make_delta_client
+from app.events import EventCalendar, EventEvaluation
 from app.indicators import atr, ema
 from app.regime import MarketRegime, detect_regime_series
+from app.scan_log import ScanLogStore
+from app.shock import ShockStatus, VolatilityShockGuard
 from app.signal_engine import (
     advance_signal_lifecycle,
     build_signal_record,
     compute_leg_r,
     compute_partial_exit_r,
+    evaluate_shared_pre_trade_checks,
 )
-from app.strategies.smc import SmcSignal, SmcStrategy, _resample_1h_to_4h, is_in_trading_session
+from app.strategies.smc import SmcSignal, SmcStrategy, _resample_1h_to_4h, determine_htf_bias, is_in_trading_session
 
 log = logging.getLogger("backtest")
 
@@ -120,7 +124,7 @@ def fetch_historical_candles(
 def _bucket_stats(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Compute trade count, win rate, avg R, net R, and profit factor for a group of signals."""
     resolved = [s for s in rows if s.get("status") in ("TP1_HIT", "TP2_HIT", "SL_HIT")]
-    expired = [s for s in rows if s.get("status") in ("EXPIRED", "INVALIDATED")]
+    expired = [s for s in rows if s.get("status") in ("EXPIRED", "INVALIDATED", "CANCELLED")]
     wins = [s for s in resolved if float(s.get("realized_r") or 0.0) > 0]
     losses = [s for s in resolved if float(s.get("realized_r") or 0.0) <= 0]
 
@@ -168,15 +172,23 @@ class Backtester:
         slippage_pct: Optional[float] = None,
         strategy_cfg: Optional[StrategyConfig] = None,
         risk_cfg: Optional[RiskConfig] = None,
+        df_4h: Optional[pd.DataFrame] = None,
+        event_calendar: Optional[EventCalendar] = None,
+        shock_guard: Optional[VolatilityShockGuard] = None,
+        scan_logger: Optional[ScanLogStore] = None,
     ):
         self.df_15m = df_15m.copy().reset_index(drop=True)
         self.df_1h = df_1h.copy().reset_index(drop=True) if df_1h is not None else None
+        self.df_4h = df_4h.copy().reset_index(drop=True) if df_4h is not None else None
         self.initial_equity = initial_equity
         self.s_cfg = strategy_cfg or config.strategy
         self.r_cfg = risk_cfg or config.risk
         self.taker_fee_pct = self.r_cfg.taker_fee_pct if taker_fee_pct is None else taker_fee_pct
         self.maker_fee_pct = self.r_cfg.maker_fee_pct if maker_fee_pct is None else maker_fee_pct
         self.slippage_pct = self.r_cfg.slippage_pct if slippage_pct is None else slippage_pct
+        self.event_calendar = event_calendar
+        self.shock_guard = shock_guard
+        self.scan_logger = scan_logger
         self.smc_strategy = SmcStrategy(self.s_cfg, self.r_cfg)
 
     def run(self, eval_start_ts: Optional[int] = None) -> Dict[str, Any]:
@@ -196,37 +208,126 @@ class Backtester:
         times_1h = None
         df_4h_sorted = None
         times_4h = None
+        if self.df_4h is not None and not self.df_4h.empty:
+            df_4h_sorted = self.df_4h.sort_values("time").reset_index(drop=True) if "time" in self.df_4h.columns else self.df_4h
+            if "time" in df_4h_sorted.columns:
+                times_4h = df_4h_sorted["time"].to_numpy(dtype=np.int64)
         if self.df_1h is not None and not self.df_1h.empty:
             df_1h_sorted = self.df_1h.sort_values("time").reset_index(drop=True) if "time" in self.df_1h.columns else self.df_1h
             if "time" in df_1h_sorted.columns:
                 times_1h = df_1h_sorted["time"].to_numpy(dtype=np.int64)
-                if bar_secs == 3600:
-                    # When evaluating 1H primary entries, resample df_1h to 4H as HTF
+                if df_4h_sorted is None:
                     df_4h_sorted = _resample_1h_to_4h(df_1h_sorted)
-                else:
-                    df_4h_sorted = _resample_1h_to_4h(df_1h_sorted)
-                if df_4h_sorted is not None and not df_4h_sorted.empty:
-                    times_4h = df_4h_sorted["time"].to_numpy(dtype=np.int64)
+                    if df_4h_sorted is not None and not df_4h_sorted.empty:
+                        times_4h = df_4h_sorted["time"].to_numpy(dtype=np.int64)
 
         warmup = 100 if n > 150 else 50
         # Causal precomputation (each bar i depends strictly on bars <= i)
         regimes = detect_regime_series(self.df_15m)
         atr_series = atr(self.df_15m, 14).to_numpy(dtype=float)
 
+        if self.shock_guard is not None:
+            self.shock_guard.reset()
+
         active_signal: Optional[Dict[str, Any]] = None
         cooldown_until_ts = 0
         all_signals: List[Dict[str, Any]] = []
         flat_reasons: Dict[str, int] = defaultdict(int)
+        filter_stats: Dict[str, int] = defaultdict(int)
+        htf_cache: Dict[Tuple[int, int], Any] = {}
         cycles_evaluated = 0
+        skip_legacy_nfp = bool(self.event_calendar is not None)
+
+        def _slice_htf(idx_i: int, ts_i: int):
+            w_start = max(0, idx_i - 249)
+            w_15m = self.df_15m.iloc[w_start : idx_i + 1]
+            w_1h = df_1h_sorted
+            w_4h = df_4h_sorted
+            idx_1h = -1
+            idx_4h = -1
+            if bar_secs == 3600 and df_4h_sorted is not None and times_4h is not None and has_time:
+                idx_4h = int(np.searchsorted(times_4h, ts_i - 10800, side="right"))
+                w_4h = df_4h_sorted.iloc[max(0, idx_4h - 120) : idx_4h]
+                w_1h = w_4h
+                idx_1h = idx_4h
+            else:
+                if df_1h_sorted is not None and times_1h is not None and has_time:
+                    idx_1h = int(np.searchsorted(times_1h, ts_i - 2700, side="right"))
+                    w_1h = df_1h_sorted.iloc[max(0, idx_1h - 200) : idx_1h]
+                if df_4h_sorted is not None and times_4h is not None and has_time:
+                    idx_4h = int(np.searchsorted(times_4h, ts_i - 13500, side="right"))
+                    w_4h = df_4h_sorted.iloc[max(0, idx_4h - 100) : idx_4h]
+            pre_htf = None
+            if idx_1h >= 0 or idx_4h >= 0:
+                hk = (idx_1h, idx_4h)
+                pre_htf = htf_cache.get(hk)
+                if pre_htf is None:
+                    pre_htf = determine_htf_bias(w_1h, df_4h=w_4h, use_ema_filter=self.s_cfg.smc_ema_filter)
+                    htf_cache[hk] = pre_htf
+            return w_15m, w_1h, w_4h, pre_htf
+
+        def _log_bar(ts_i: int, reg_val: str, bias_val: str, sess_val: str, px_val: float, atr_val_i: float, st_val: str, codes: List[str]):
+            if self.scan_logger is not None:
+                self.scan_logger.record_scan(
+                    bar_ts=ts_i,
+                    regime=reg_val,
+                    htf_bias=bias_val,
+                    session=sess_val,
+                    price=px_val,
+                    atr=atr_val_i,
+                    status=st_val,
+                    reason_codes=codes,
+                    scanned_at_ts=ts_i + bar_secs,
+                )
 
         for i in range(warmup, n):
             t_i = int(times_15m[i])
+            bar_close_ts = t_i + bar_secs
+            atr_i = float(atr_series[i]) if atr_series[i] > 0 else 1e-9
+
+            # Keep shock cooldown updated causally on every bar once evaluation starts (or within lookback)
+            shock_stat: Optional[ShockStatus] = None
+            if self.shock_guard is not None and (eval_start_ts is None or t_i >= eval_start_ts - 8 * bar_secs):
+                shock_win = self.df_15m.iloc[max(0, i - 10) : i + 1]
+                shock_stat = self.shock_guard.evaluate(
+                    shock_win,
+                    bar_ts=bar_close_ts,
+                    bar_secs=bar_secs,
+                    atr_val=atr_i,
+                    oi_change_1h_pct=None,
+                    funding_rate_pct=None,
+                )
+
             if eval_start_ts is not None and t_i < eval_start_ts:
                 continue
             cycles_evaluated += 1
 
+            regime = regimes[i]
+            _, sess_now = is_in_trading_session(t_i, self.s_cfg)
+            ev_eval: Optional[EventEvaluation] = (
+                self.event_calendar.evaluate_at(bar_close_ts, auto_reload=False)
+                if self.event_calendar is not None
+                else None
+            )
+
             # 1. Advance existing PENDING_ENTRY / ACTIVE signal conservatively (no lookahead)
             if active_signal is not None:
+                # Cancel unfilled PENDING_ENTRY on BLOCK event window start (parity with live engine)
+                if active_signal["status"] == "PENDING_ENTRY" and ev_eval is not None and ev_eval.action == "BLOCK":
+                    active_signal["status"] = "CANCELLED"
+                    active_signal["outcome"] = "CANCELLED"
+                    active_signal["expire_reason"] = "EVENT_WINDOW"
+                    active_signal["closed_ts"] = bar_close_ts
+                    active_signal["closed_price"] = float(closes[i])
+                    active_signal["gross_r"] = 0.0
+                    active_signal["realized_r"] = 0.0
+                    all_signals.append(dict(active_signal))
+                    cooldown_until_ts = bar_close_ts + max(1, int(self.s_cfg.signal_cooldown_bars)) * bar_secs
+                    filter_stats["PENDING_CANCELLED_EVENT_WINDOW"] += 1
+                    active_signal = None
+                    _log_bar(t_i, regime.value, "NEUTRAL", sess_now, float(closes[i]), atr_i, "PAUSED", ["EVENT_BLOCK"])
+                    continue
+
                 update, _ = advance_signal_lifecycle(
                     active=active_signal,
                     bar_high=float(highs[i]),
@@ -244,28 +345,64 @@ class Backtester:
                     tick_size=self.s_cfg.tick_size,
                     bar_secs=bar_secs,
                 )
-                if active_signal["status"] in ("TP1_HIT", "TP2_HIT", "SL_HIT", "EXPIRED", "INVALIDATED"):
+                if active_signal["status"] in ("TP1_HIT", "TP2_HIT", "SL_HIT", "EXPIRED", "INVALIDATED", "CANCELLED"):
                     all_signals.append(dict(active_signal))
                     cooldown_until_ts = int(update.get("cooldown_until_ts", t_i))
                     active_signal = None
+                else:
+                    _log_bar(t_i, regime.value, str(active_signal.get("htf_bias") or "NEUTRAL"), sess_now, float(closes[i]), atr_i, "SCANNED", ["ACTIVE_SIGNAL_EXISTS"])
                 continue
 
             # 2. Enforce post-signal cooldown
             if t_i < cooldown_until_ts:
                 flat_reasons["Cooldown active"] += 1
+                _log_bar(t_i, regime.value, "NEUTRAL", sess_now, float(closes[i]), atr_i, "SCANNED", ["COOLDOWN"])
                 continue
 
             # 3. Causal regime guard
-            regime = regimes[i]
             if regime in (MarketRegime.CHAOS, MarketRegime.UNKNOWN):
                 flat_reasons[f"Regime: {regime.value}"] += 1
+                _log_bar(t_i, regime.value, "NEUTRAL", sess_now, float(closes[i]), atr_i, "SCANNED", ["REGIME_CHAOS" if regime == MarketRegime.CHAOS else "REGIME_BLOCKED"])
                 continue
 
             if self.s_cfg.smc_allowed_regimes:
                 allowed_regs = {r.strip().upper() for r in self.s_cfg.smc_allowed_regimes.split(",") if r.strip()}
                 if regime.value.upper() not in allowed_regs:
                     flat_reasons[f"Regime filtered ({regime.value})"] += 1
+                    _log_bar(t_i, regime.value, "NEUTRAL", sess_now, float(closes[i]), atr_i, "SCANNED", ["REGIME_BLOCKED"])
                     continue
+
+            # 4. Shared pre-trade checks (Event Calendar & Volatility-Shock Guard)
+            pre_check = evaluate_shared_pre_trade_checks(
+                now_ts=bar_close_ts,
+                event_eval=ev_eval,
+                shock_status=shock_stat,
+            )
+            if not pre_check.allowed:
+                for code in pre_check.reason_codes:
+                    flat_reasons[code] += 1
+                    filter_stats[f"BARS_{code}"] += 1
+                # Audit whether an SMC setup would have fired on this blocked bar (skip outside session)
+                in_sess_window = True
+                if self.s_cfg.smc_session_filter and has_time:
+                    lb_start = max(2, i + 1 - self.s_cfg.smc_sweep_lookback)
+                    in_sess_window = is_in_trading_session(t_i, self.s_cfg)[0] or any(
+                        is_in_trading_session(int(times_15m[j]), self.s_cfg)[0] for j in range(lb_start, i)
+                    )
+                bias_for_log = "NEUTRAL"
+                if in_sess_window:
+                    window_15m, window_1h, window_4h, pre_htf = _slice_htf(i, t_i)
+                    blocked_sig = self.smc_strategy.evaluate(
+                        window_15m, window_1h, df_4h=window_4h,
+                        allow_pending_zone=True, skip_legacy_nfp=skip_legacy_nfp,
+                        precomputed_htf=pre_htf,
+                    )
+                    bias_for_log = blocked_sig.htf_bias
+                    if blocked_sig.action != "flat":
+                        for code in pre_check.reason_codes:
+                            filter_stats[f"SIGNALS_REMOVED_{code}"] += 1
+                _log_bar(t_i, regime.value, bias_for_log, sess_now, float(closes[i]), atr_i, "PAUSED", pre_check.reason_codes)
+                continue
 
             # Fast session check over lookback window before running swing/HTF math
             if self.s_cfg.smc_session_filter and has_time:
@@ -275,37 +412,25 @@ class Backtester:
                 )
                 if not any_in_sess:
                     flat_reasons["Outside London/NY open session"] += 1
+                    _log_bar(t_i, regime.value, "NEUTRAL", sess_now, float(closes[i]), atr_i, "OUTSIDE_SESSION", ["OUTSIDE_SESSION"])
                     continue
 
-            # 4. Slice strictly CLOSED HTF bars (bar_open + period <= current_bar_close)
-            win_start = max(0, i - 249)
-            window_15m = self.df_15m.iloc[win_start : i + 1]
-            window_1h = df_1h_sorted
-            window_4h = df_4h_sorted
-            if bar_secs == 3600 and df_4h_sorted is not None and times_4h is not None and has_time:
-                # Primary 1H bar closes at t_i + 3600 => 4H bar closed iff t_4h + 14400 <= t_i + 3600 => t_4h <= t_i - 10800
-                idx_4h = int(np.searchsorted(times_4h, t_i - 10800, side="right"))
-                window_4h = df_4h_sorted.iloc[max(0, idx_4h - 120) : idx_4h]
-                window_1h = window_4h
-            else:
-                if df_1h_sorted is not None and times_1h is not None and has_time:
-                    # 1H bar closed by t_i + 900 => t_1h <= t_i - 2700
-                    idx_1h = int(np.searchsorted(times_1h, t_i - 2700, side="right"))
-                    window_1h = df_1h_sorted.iloc[max(0, idx_1h - 200) : idx_1h]
-                if df_4h_sorted is not None and times_4h is not None and has_time:
-                    # 4H bar closed by t_i + 900 => t_4h <= t_i - 13500
-                    idx_4h = int(np.searchsorted(times_4h, t_i - 13500, side="right"))
-                    window_4h = df_4h_sorted.iloc[max(0, idx_4h - 100) : idx_4h]
+            # 5. Slice strictly CLOSED HTF bars (bar_open + period <= current_bar_close)
+            window_15m, window_1h, window_4h, pre_htf = _slice_htf(i, t_i)
 
             smc_sig = self.smc_strategy.evaluate(
                 window_15m,
                 window_1h,
                 df_4h=window_4h,
                 allow_pending_zone=True,
+                skip_legacy_nfp=skip_legacy_nfp,
+                precomputed_htf=pre_htf,
             )
             if smc_sig.action == "flat":
                 r_key = smc_sig.reason.split("(")[0].strip() if smc_sig.reason else "Flat"
                 flat_reasons[r_key] += 1
+                r_code = smc_sig.reason_code or "NO_SETUP"
+                _log_bar(t_i, regime.value, smc_sig.htf_bias, smc_sig.session if smc_sig.session != "NONE" else sess_now, float(closes[i]), atr_i, "OUTSIDE_SESSION" if r_code == "OUTSIDE_SESSION" else "SCANNED", [r_code])
                 continue
 
             # Step B: Stop-width & max cost-drag filter
@@ -313,13 +438,14 @@ class Backtester:
             sl_p = float(smc_sig.stop_loss or 0.0)
             stop_dist = abs(entry_p - sl_p)
             stop_pct = (stop_dist / entry_p) if entry_p > 0 else 0.0
-            atr_i = float(atr_series[i]) if atr_series[i] > 0 else 1e-9
 
             if self.r_cfg.min_stop_pct > 0 and stop_pct < self.r_cfg.min_stop_pct:
                 flat_reasons["Stop < MIN_STOP_PCT"] += 1
+                _log_bar(t_i, regime.value, smc_sig.htf_bias, smc_sig.session, float(closes[i]), atr_i, "SCANNED", ["STOP_TOO_TIGHT"])
                 continue
             if self.r_cfg.min_stop_atr > 0 and (stop_dist / atr_i) < self.r_cfg.min_stop_atr:
                 flat_reasons["Stop < MIN_STOP_ATR"] += 1
+                _log_bar(t_i, regime.value, smc_sig.htf_bias, smc_sig.session, float(closes[i]), atr_i, "SCANNED", ["STOP_TOO_TIGHT"])
                 continue
             if self.r_cfg.max_cost_r > 0 and stop_dist > 0:
                 is_lim = self.s_cfg.entry_order_type == "limit"
@@ -327,7 +453,13 @@ class Backtester:
                 est_cost_r = (entry_p * rt_cost_pct) / stop_dist
                 if est_cost_r > self.r_cfg.max_cost_r:
                     flat_reasons["Cost > MAX_COST_R"] += 1
+                    _log_bar(t_i, regime.value, smc_sig.htf_bias, smc_sig.session, float(closes[i]), atr_i, "SCANNED", ["COST_TOO_HIGH"])
                     continue
+
+            if pre_check.size_note:
+                filter_stats["EVENT_REDUCE_TAGGED"] += 1
+            if pre_check.event_warning:
+                filter_stats["EVENT_WARN_TAGGED"] += 1
 
             active_signal = build_signal_record(
                 smc_sig=smc_sig,
@@ -335,8 +467,14 @@ class Backtester:
                 timeframe=self.s_cfg.timeframe,
                 now_ts=t_i,
                 regime_name=regime.value,
+                expiry_bars=self.s_cfg.signal_expiry_bars,
+                created_price=float(closes[i]),
+                atr_at_created=atr_i,
+                size_note=pre_check.size_note,
+                risk_multiplier=pre_check.risk_multiplier,
+                event_warning=pre_check.event_warning,
             )
-            active_signal["atr_at_created"] = round(atr_i, 4)
+            _log_bar(t_i, regime.value, smc_sig.htf_bias, smc_sig.session, float(closes[i]), atr_i, "SCANNED", ["SIGNAL_CREATED"])
 
         # Build summary metrics & equity simulation
         resolved = [s for s in all_signals if s.get("status") in ("TP1_HIT", "TP2_HIT", "SL_HIT")]
@@ -438,6 +576,7 @@ class Backtester:
             "max_drawdown_pct": round(max_dd_pct, 2),
             "breakdowns": breakdowns,
             "flat_reasons_count": dict(sorted(flat_reasons.items(), key=lambda kv: -kv[1])),
+            "filter_stats": dict(sorted(filter_stats.items())),
             "signals": all_signals,
             "trades": ui_trades,
         }

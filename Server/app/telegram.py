@@ -253,6 +253,10 @@ class TelegramNotifier:
             else f"\nTF: {tf}"
         )
         plan_line = "\nPlan: LIMIT ORDER PLAN (manual entry)" if status == "PENDING_ENTRY" else ""
+        size_note = sig.get("size_note")
+        size_line = f"\nSizing: {size_note}" if size_note else ""
+        event_warn = sig.get("event_warning")
+        warn_line = f"\n{event_warn}" if event_warn else ""
         created_ts = sig.get("created_ts")
         expiry_ts = sig.get("expiry_ts")
         if expiry_ts is None and created_ts is not None:
@@ -267,6 +271,8 @@ class TelegramNotifier:
             f"RR: 1:{rr:.1f}\n"
             f"Reason: {reason}"
             f"{plan_line}"
+            f"{size_line}"
+            f"{warn_line}"
             f"{zone_line}"
             f"{expiry_line}\n"
             f"Time: {_format_datetime(created_ts)}"
@@ -283,7 +289,7 @@ class TelegramNotifier:
             "SL_HIT": "🛑 STOP LOSS HIT",
             "INVALIDATED": "⚠️ SIGNAL INVALIDATED",
             "EXPIRED": "⌛ SIGNAL EXPIRED",
-            "CANCELLED": "🚫 CANCELLED - missed",
+            "CANCELLED": "🚫 CANCELLED - event window" if sig.get("expire_reason") == "EVENT_WINDOW" else "🚫 CANCELLED - missed",
         }
         header = labels.get(event, f"ℹ️ {event}")
         realized = sig.get("realized_r")

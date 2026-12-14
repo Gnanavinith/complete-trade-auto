@@ -42,22 +42,22 @@ export default function RulesFiltersCard({ cfg, diag, smcDiag, feed }) {
 
   return (
     <Card padding="p-4">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="w-full min-h-[44px] flex items-center justify-between gap-3 text-left cursor-pointer"
-      >
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
           <h2 className="text-[1rem] font-semibold text-[var(--text)]">Rules &amp; filters</h2>
-          <p className="text-[0.75rem] text-[var(--text-muted)]">
+          <p className="text-[0.75rem] text-[var(--text-muted)] truncate">
             {cfg?.signal?.timeframe || '15m'} SMC rules, session/news guards, and live ADX/ATR telemetry
           </p>
         </div>
-        <span className="font-mono text-[0.75rem] text-[var(--text-muted)] border border-[var(--border)] rounded-[8px] px-2.5 py-1 bg-[var(--surface-2)] shrink-0">
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          className="min-h-[40px] inline-flex items-center font-mono text-[0.75rem] text-[var(--text-muted)] hover:text-[var(--text)] border border-[var(--border)] rounded-[8px] px-3 py-1.5 bg-[var(--surface-2)] shrink-0 cursor-pointer"
+        >
           {open ? 'Hide' : 'Expand'}
-        </span>
-      </button>
+        </button>
+      </div>
 
       {open && (
         <div className="mt-4 pt-4 border-t border-[var(--border)] space-y-3">
@@ -92,10 +92,12 @@ export default function RulesFiltersCard({ cfg, diag, smcDiag, feed }) {
             {rows.map((r) => (
               <div
                 key={r.label}
-                className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)]/60 px-3 py-2"
+                className="flex items-center justify-between gap-2 min-w-0 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)]/60 px-3 py-2"
               >
-                <span className="text-[var(--text-muted)] text-[0.75rem]">{r.label}</span>
-                <span className="font-mono text-[0.75rem] font-medium text-[var(--text)] text-right">{r.val}</span>
+                <span className="text-[var(--text-muted)] text-[0.75rem] shrink-0">{r.label}</span>
+                <span className="font-mono tabular-nums text-[0.75rem] font-medium text-[var(--text)] text-right truncate" title={r.val}>
+                  {r.val}
+                </span>
               </div>
             ))}
           </div>

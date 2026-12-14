@@ -156,7 +156,7 @@ export default function BacktestPanel({ backtest, loading, onRun }) {
             </div>
           )}
 
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div className="cta-kpi-grid">
             <div className="rounded-[8px] bg-[var(--surface-2)] p-3 border border-[var(--border)]">
               <div className="text-[var(--text-muted)]">Net R (Gross)</div>
               <div className={`text-[1rem] font-semibold mt-1 ${Number(backtest.net_r) >= 0 ? 'text-[var(--long-text)]' : 'text-[var(--short-text)]'}`}>
@@ -388,8 +388,8 @@ export default function BacktestPanel({ backtest, loading, onRun }) {
 
               {/* Desktop trade table */}
               <div className="hidden md:block overflow-x-auto max-h-[340px] overflow-y-auto rounded-[12px] border border-[var(--border)]">
-                <table className="w-full text-left min-w-[680px]">
-                  <thead className="bg-[var(--surface-2)] border-b border-[var(--border)] text-[var(--text-muted)] sticky top-0">
+                <table className="w-full text-left min-w-[680px] tabular-nums">
+                  <thead className="bg-[var(--surface-2)] border-b border-[var(--border)] text-[var(--text-muted)] sticky top-0 z-10">
                     <tr>
                       <th className="p-2.5">#</th>
                       <th className="p-2.5">Side</th>
@@ -398,8 +398,8 @@ export default function BacktestPanel({ backtest, loading, onRun }) {
                       <th className="p-2.5">Entry</th>
                       <th className="p-2.5">Exit</th>
                       <th className="p-2.5">Reason</th>
-                      <th className="p-2.5">Net R</th>
-                      <th className="p-2.5">Net PnL</th>
+                      <th className="p-2.5 text-right">Net R</th>
+                      <th className="p-2.5 text-right">Net PnL</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border)]">
@@ -407,17 +407,17 @@ export default function BacktestPanel({ backtest, loading, onRun }) {
                       const dir = directionMeta(t.side)
                       return (
                         <tr key={t._i} className="hover:bg-[var(--surface-2)]/60">
-                          <td className="p-2.5 text-[var(--text-muted)]">{t._i}</td>
-                          <td className={`p-2.5 font-semibold ${dir.textClass}`}>{dir.label}</td>
-                          <td className="p-2.5">{t.setup_type || '—'}</td>
-                          <td className="p-2.5 text-[var(--text-muted)]">{t.session || '—'}</td>
-                          <td className="p-2.5">{money(t.entry_price)}</td>
-                          <td className="p-2.5">{money(t.exit_price)}</td>
-                          <td className="p-2.5">{t.exit_reason}</td>
-                          <td className={`p-2.5 font-semibold ${Number(t.realized_r) >= 0 ? 'text-[var(--long-text)]' : 'text-[var(--short-text)]'}`}>
+                          <td className="p-2.5 text-[var(--text-muted)] whitespace-nowrap">{t._i}</td>
+                          <td className={`p-2.5 font-semibold whitespace-nowrap ${dir.textClass}`}>{dir.label}</td>
+                          <td className="p-2.5 max-w-[140px] truncate" title={t.setup_type || '—'}>{t.setup_type || '—'}</td>
+                          <td className="p-2.5 text-[var(--text-muted)] max-w-[130px] truncate" title={t.session || '—'}>{t.session || '—'}</td>
+                          <td className="p-2.5 whitespace-nowrap">{money(t.entry_price)}</td>
+                          <td className="p-2.5 whitespace-nowrap">{money(t.exit_price)}</td>
+                          <td className="p-2.5 max-w-[160px] truncate" title={t.exit_reason}>{t.exit_reason}</td>
+                          <td className={`p-2.5 text-right font-semibold whitespace-nowrap ${Number(t.realized_r) >= 0 ? 'text-[var(--long-text)]' : 'text-[var(--short-text)]'}`}>
                             {Number(t.realized_r) >= 0 ? '✓ +' : '✕ '}{Number(t.realized_r ?? 0).toFixed(2)}R
                           </td>
-                          <td className={`p-2.5 font-medium ${t.net_pnl >= 0 ? 'text-[var(--long-text)]' : 'text-[var(--short-text)]'}`}>
+                          <td className={`p-2.5 text-right font-medium whitespace-nowrap ${t.net_pnl >= 0 ? 'text-[var(--long-text)]' : 'text-[var(--short-text)]'}`}>
                             {money(t.net_pnl)} ({Number(t.return_pct).toFixed(2)}%)
                           </td>
                         </tr>

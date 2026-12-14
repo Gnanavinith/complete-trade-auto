@@ -31,6 +31,7 @@ from app.db import (
     connect_mongo,
     close_mongo,
     save_signal_to_db,
+    save_scan_log_to_db,
     get_signals_from_db,
     upsert_telegram_subscriber,
     remove_telegram_subscriber,
@@ -114,6 +115,10 @@ async def _run_slow_scan_async(closed_candle_ts: int | None = None, force: bool 
         _last_cycle_at = time.time()
         log.info("Slow SMC scan: action=%s reason=%s", cycle_result.get("action"), cycle_result.get("reason", ""))
         await _persist_if_signal(cycle_result)
+        if signal_engine.scan_logger is not None:
+            latest_scans = signal_engine.scan_logger.query(limit=1)
+            if latest_scans:
+                await save_scan_log_to_db(latest_scans[0])
         await _broadcast({"type": "signal_update", "result": cycle_result})
         return cycle_result
 
@@ -163,10 +168,18 @@ async def signal_loop():
         log.error("Initial slow scan error: %s", e)
 
     evt = _get_candle_close_event()
+    last_reminder_check = 0.0
     while True:
         try:
+            now_m = time.monotonic()
+            if (now_m - last_reminder_check) >= 25.0 and signal_engine.event_calendar is not None:
+                last_reminder_check = now_m
+                due_msgs = await asyncio.to_thread(signal_engine.event_calendar.check_notifications, None)
+                for msg_txt in due_msgs:
+                    await asyncio.to_thread(telegram_notifier.send_message, msg_txt)
+
             has_active = signal_engine.signal_logger.get_active_signal() is not None
-            wait_sec = 1.0 if has_active else seconds_until_next_15m_close(offset_sec=3)
+            wait_sec = 1.0 if has_active else min(30.0, seconds_until_next_15m_close(offset_sec=3))
             triggered_by_ws = False
             try:
                 await asyncio.wait_for(evt.wait(), timeout=wait_sec)
@@ -180,7 +193,7 @@ async def signal_loop():
                 _pending_closed_candle_ts = None
                 await _run_slow_scan_async(closed_candle_ts=closed_ts, force=False)
             elif has_active:
-                # 1s safety fast-path check for expiry/stale feed when active signal exists
+                # 1s safety fast-path check for expiry/stale feed/event block when active signal exists
                 async with _get_engine_lock():
                     tick_result = await asyncio.to_thread(signal_engine.run_fast_tick)
                     _last_cycle_at = time.time()
@@ -190,7 +203,7 @@ async def signal_loop():
                 # Check if 15m boundary also arrived
                 if seconds_until_next_15m_close(offset_sec=3) > 895:
                     await _run_slow_scan_async(force=False)
-            else:
+            elif seconds_until_next_15m_close(offset_sec=3) > 895 or seconds_until_next_15m_close(offset_sec=3) <= 1.0:
                 # HH:MM:03 UTC boundary reached
                 await _run_slow_scan_async(force=False)
 
@@ -384,6 +397,20 @@ def get_status():
     if feed_metrics.get("is_stale"):
         diag.setdefault("feed_status", "STALE FEED")
 
+    now_ts = int(time.time())
+    pause_state = signal_engine.get_pause_state(now_ts=now_ts)
+    events_state = signal_engine.event_calendar.summary_state(now_ts=now_ts) if signal_engine.event_calendar else None
+    shock_state = (
+        signal_engine.last_shock_status.to_dict()
+        if signal_engine.last_shock_status is not None
+        else {
+            "active": bool(signal_engine.shock_guard.cooldown_until_ts and now_ts < signal_engine.shock_guard.cooldown_until_ts),
+            "cooldown_until_ts": signal_engine.shock_guard.cooldown_until_ts,
+            "triggers": list(signal_engine.shock_guard.last_triggers),
+            "fields_in_use": list(signal_engine.shock_guard.last_fields_in_use),
+        }
+    )
+
     return {
         "mode": "SIGNAL_ONLY",
         "loop_mode": "TWO_SPEED",
@@ -394,6 +421,9 @@ def get_status():
         "ask": feed_metrics.get("ask"),
         "mark_price": feed_metrics.get("mark_price"),
         "feed": feed_metrics,
+        "pause_state": pause_state,
+        "events": events_state,
+        "shock": shock_state,
         "active_signal": active_signal,
         "latest_signal": latest_signal,
         "bucket_estimate": bucket_estimate,
@@ -453,6 +483,29 @@ def get_config():
             "stale_threshold_sec": config.delta.feed_stale_sec,
             "rest_fallback_sec": config.delta.ws_rest_fallback_sec,
             "heartbeat_timeout_sec": config.delta.ws_heartbeat_timeout_sec,
+        },
+        "events": {
+            "enabled": config.events.enabled,
+            "stale_warning_days": config.events.stale_warning_days,
+            "daily_brief_utc": config.events.daily_brief_utc,
+            "reminder_minutes": list(config.events.reminder_minutes),
+            "rules": {
+                k: {
+                    "minutes_before": v.minutes_before,
+                    "minutes_after": v.minutes_after,
+                    "action": v.action,
+                }
+                for k, v in config.events.rules.items()
+            },
+        },
+        "shock": {
+            "enabled": config.shock.enabled,
+            "range_atr_mult": config.shock.range_atr_mult,
+            "move_pct": config.shock.move_pct,
+            "move_lookback_bars": config.shock.move_lookback_bars,
+            "oi_pct": config.shock.oi_pct,
+            "funding_pct": config.shock.funding_pct,
+            "cooldown_bars": config.shock.cooldown_bars,
         },
         "telegram": {
             "configured": telegram_notifier.is_configured(),
@@ -698,9 +751,41 @@ def get_last_decision():
     return signal_engine.last_diagnostic if signal_engine.last_diagnostic else {"status": "no_cycle_run_yet"}
 
 
+@app.get("/events")
+def get_events():
+    """Return upcoming 7-day macro events and active window state."""
+    if signal_engine.event_calendar is None:
+        return {"enabled": False, "events_loaded": 0, "stale_calendar": True, "active_window": {"action": "NONE", "in_window": False}, "upcoming_7d": []}
+    return signal_engine.event_calendar.summary_state()
+
+
+@app.get("/scan-log")
+def get_scan_log(
+    from_ts: int | None = Query(default=None, alias="from"),
+    to_ts: int | None = Query(default=None, alias="to"),
+    reason: str | None = Query(default=None),
+    limit: int = Query(default=200, ge=1, le=2000),
+):
+    """Return closed 15m scan reject-reason log rows."""
+    if signal_engine.scan_logger is None:
+        return []
+    return signal_engine.scan_logger.query(from_ts=from_ts, to_ts=to_ts, reason=reason, limit=limit)
+
+
+@app.get("/scan-log/summary")
+def get_scan_log_summary(
+    from_ts: int | None = Query(default=None, alias="from"),
+    to_ts: int | None = Query(default=None, alias="to"),
+):
+    """Return counts per reason_code per UTC day."""
+    if signal_engine.scan_logger is None:
+        return {"total_bars": 0, "totals": {}, "by_day": {}}
+    return signal_engine.scan_logger.summary(from_ts=from_ts, to_ts=to_ts)
+
+
 def _compute_ai_analysis():
     from app.ai_analyst import ai_analyst
-    from app.indicators import rsi, adx, ema
+    from app.indicators import rsi, adx, atr, ema
     from app.regime import detect_regime
 
     df_15m = price_feed.get_closed_candles("15m")
@@ -715,9 +800,18 @@ def _compute_ai_analysis():
 
     rsi_val = float(rsi(df_15m["close"], 14).iloc[-1]) if len(df_15m) >= 15 else 50.0
     adx_val = float(adx(df_15m, 14).iloc[-1]) if len(df_15m) >= 15 else 25.0
+    atr_val = float(atr(df_15m, 14).iloc[-1]) if len(df_15m) >= 15 else 0.0
     ema9 = float(ema(df_15m["close"], 9).iloc[-1]) if len(df_15m) >= 9 else price
     ema21 = float(ema(df_15m["close"], 21).iloc[-1]) if len(df_15m) >= 21 else price
     regime = detect_regime(df_15m).value if len(df_15m) >= 30 else "UNKNOWN"
+
+    now_ts = int(time.time())
+    ev_state = signal_engine.event_calendar.summary_state(now_ts=now_ts) if signal_engine.event_calendar else {}
+    shock_state = (
+        signal_engine.last_shock_status.to_dict()
+        if signal_engine.last_shock_status is not None
+        else {"active": False, "triggers": []}
+    )
 
     return ai_analyst.analyze_market(
         symbol=signal_engine.btc_symbol,
@@ -727,7 +821,11 @@ def _compute_ai_analysis():
         adx=adx_val,
         ema_fast=ema9,
         ema_slow=ema21,
-        trend_1h="BULLISH" if ema9 > ema21 else "BEARISH",
+        trend_1h="NEUTRAL",
+        atr_val=atr_val,
+        upcoming_events=ev_state.get("upcoming_7d", []),
+        event_state=ev_state.get("active_window", {}),
+        shock_state=shock_state,
     )
 
 

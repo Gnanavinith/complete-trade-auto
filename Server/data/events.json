@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "description": "Operator-supplied upcoming macro events calendar (BTC Signal-Only Engine). Add upcoming events below; do not invent dates.",
+  "template_example": {
+    "id": "fomc_2027_01_27",
+    "label": "FOMC Policy Statement",
+    "type": "FOMC",
+    "impact": "HIGH",
+    "local_time": "2027-01-27 14:00",
+    "timezone": "America/New_York",
+    "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+    "notes": "2:00 PM ET statement release (DST-safe via zoneinfo)"
+  },
+  "events": []
+}

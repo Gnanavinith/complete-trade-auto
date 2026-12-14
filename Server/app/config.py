@@ -141,12 +141,81 @@ class StatsConfig:
 
 
 @dataclass
+class EventTypeRule:
+    minutes_before: int
+    minutes_after: int
+    action: str  # "BLOCK" | "REDUCE" | "WARN"
+
+
+def _parse_event_rule(env_name: str, default_before: int, default_after: int, default_action: str) -> EventTypeRule:
+    raw = os.getenv(env_name, "").strip()
+    if raw:
+        parts = [p.strip() for p in raw.split(",")]
+        if len(parts) == 3:
+            try:
+                return EventTypeRule(int(parts[0]), int(parts[1]), parts[2].upper())
+            except Exception:
+                pass
+    return EventTypeRule(default_before, default_after, default_action.upper())
+
+
+@dataclass
+class EventConfig:
+    enabled: bool = _b("EVENT_RISK_ENABLED", True)
+    events_file: str = os.getenv(
+        "EVENTS_FILE",
+        str(Path(__file__).resolve().parent.parent / "data" / "events.json"),
+    )
+    stale_warning_days: int = _i("EVENT_STALE_WARNING_DAYS", 14)
+    daily_brief_utc: str = os.getenv("EVENT_DAILY_BRIEF_UTC", "06:30").strip()
+    reminder_minutes: tuple[int, ...] = tuple(
+        int(x.strip())
+        for x in os.getenv("EVENT_REMINDER_MINUTES", "60,15").split(",")
+        if x.strip().isdigit()
+    ) or (60, 15)
+    nfp_fallback_enabled: bool = _b("EVENT_NFP_FALLBACK_ENABLED", True)
+    rules: dict[str, EventTypeRule] = field(default_factory=lambda: {
+        "FOMC": _parse_event_rule("EVENT_RULE_FOMC", 60, 120, "BLOCK"),
+        "CPI": _parse_event_rule("EVENT_RULE_CPI", 30, 60, "BLOCK"),
+        "NFP": _parse_event_rule("EVENT_RULE_NFP", 30, 60, "BLOCK"),
+        "PCE": _parse_event_rule("EVENT_RULE_PCE", 15, 30, "WARN"),
+        "OTHER": _parse_event_rule("EVENT_RULE_OTHER", 15, 30, "WARN"),
+    })
+
+
+@dataclass
+class ShockConfig:
+    enabled: bool = _b("SHOCK_GUARD_ENABLED", True)
+    range_atr_mult: float = _f("SHOCK_RANGE_ATR", 3.0)
+    move_pct: float = _f("SHOCK_PCT", 2.0)
+    move_lookback_bars: int = _i("SHOCK_LOOKBACK_BARS", 4)
+    oi_pct: float = _f("SHOCK_OI_PCT", 5.0)
+    oi_window_sec: int = _i("SHOCK_OI_WINDOW_SEC", 3600)
+    funding_pct: float = _f("SHOCK_FUNDING", 0.05)  # Delta funding_rate is in % units (0.05 = 0.05%)
+    cooldown_bars: int = _i("SHOCK_COOLDOWN_BARS", 8)
+
+
+@dataclass
+class ScanLogConfig:
+    enabled: bool = _b("SCAN_LOG_ENABLED", True)
+    retention_days: int = _i("SCAN_LOG_RETENTION_DAYS", 7)
+    db_path: str = os.getenv(
+        "SCAN_LOG_DB_PATH",
+        str(Path(__file__).resolve().parent.parent / "data" / "scan_log.db"),
+    )
+
+
+@dataclass
 class AppConfig:
     delta: DeltaConfig = field(default_factory=DeltaConfig)
     risk: RiskConfig = field(default_factory=RiskConfig)
     strategy: StrategyConfig = field(default_factory=StrategyConfig)
     telegram: TelegramConfig = field(default_factory=TelegramConfig)
     stats: StatsConfig = field(default_factory=StatsConfig)
+    events: EventConfig = field(default_factory=EventConfig)
+    shock: ShockConfig = field(default_factory=ShockConfig)
+    scan_log: ScanLogConfig = field(default_factory=ScanLogConfig)
+    manual_pause: bool = _b("MANUAL_PAUSE", False)
     api_port: int = int(_env_first("PYTHON_ENGINE_PORT", "PORT", default="8000"))
     execution_enabled: bool = _b("EXECUTION_ENABLED", False)  # Hard-block all orders in Phase 1
     show_delta_balance: bool = _b("SHOW_DELTA_BALANCE", False)  # Set true only on Indian IP
@@ -161,6 +230,7 @@ class AppConfig:
     mongodb_trades_collection: str = os.getenv("MONGODB_TRADES_COLLECTION", "trades")
     mongodb_equity_collection: str = os.getenv("MONGODB_EQUITY_COLLECTION", "equity_logs")
     mongodb_subscribers_collection: str = os.getenv("MONGODB_SUBSCRIBERS_COLLECTION", "btc_telegram_subscribers")
+    mongodb_scan_log_collection: str = os.getenv("MONGODB_SCAN_LOG_COLLECTION", "scan_log")
     signals_log_file: str = os.getenv(
         "SIGNALS_LOG_FILE",
         str(Path(__file__).resolve().parent.parent / "data" / "signals.json"),

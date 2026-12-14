@@ -5,17 +5,21 @@ tracks active signal lifecycle (entry touched, TP1/TP2 hit, SL hit, expiry/inval
 enforces single-active-signal + cooldown rules, logs signals/stats, and notifies Telegram.
 Never places, modifies, or cancels exchange orders.
 """
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import logging
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 
 from app.config import AppConfig
 from app.delta_client import DeltaClient
+from app.events import EventCalendar, EventEvaluation
 from app.price_feed import PriceFeed
 from app.regime import detect_regime, MarketRegime
-from app.strategies.smc import SmcSignal, SmcStrategy
+from app.scan_log import ScanLogStore
+from app.shock import ShockStatus, VolatilityShockGuard
+from app.strategies.smc import SmcSignal, SmcStrategy, is_in_trading_session
 from app.signal_logger import SignalLogger
 from app.stats.bucket_stats import BucketStatsTracker
 from app.telegram import TelegramNotifier, telegram_notifier
@@ -116,6 +120,74 @@ def compute_partial_exit_r(
     return round(g1 + g2, 4), round(n1 + n2, 4)
 
 
+@dataclass
+class PreTradeCheckResult:
+    allowed: bool
+    reason_codes: List[str]
+    size_note: Optional[str] = None
+    risk_multiplier: float = 1.0
+    event_warning: Optional[str] = None
+    pause_reason_code: Optional[str] = None
+
+
+def evaluate_shared_pre_trade_checks(
+    now_ts: int,
+    event_eval: Optional[EventEvaluation] = None,
+    shock_status: Optional[ShockStatus] = None,
+    manual_pause: bool = False,
+    daily_loss_paused: bool = False,
+    loss_streak_paused: bool = False,
+) -> PreTradeCheckResult:
+    """
+    Shared pre-trade check used identically by BOTH live SignalOnlyEngine and Backtester.
+    Enforces manual/loss pauses, volatility-shock cooldown, and event-calendar BLOCK/REDUCE/WARN rules.
+    """
+    reasons: List[str] = []
+    pause_code: Optional[str] = None
+
+    if manual_pause:
+        reasons.append("PAUSED_MANUAL")
+        pause_code = pause_code or "PAUSED_MANUAL"
+    if daily_loss_paused:
+        reasons.append("PAUSED_DAILY_LOSS")
+        pause_code = pause_code or "PAUSED_DAILY_LOSS"
+    if loss_streak_paused:
+        reasons.append("PAUSED_LOSS_STREAK")
+        pause_code = pause_code or "PAUSED_LOSS_STREAK"
+    if shock_status is not None and shock_status.active:
+        reasons.append("VOLATILITY_SHOCK")
+        pause_code = pause_code or "VOLATILITY_SHOCK"
+    if event_eval is not None and event_eval.action == "BLOCK":
+        reasons.append("EVENT_BLOCK")
+        pause_code = pause_code or "EVENT_BLOCK"
+
+    if reasons:
+        return PreTradeCheckResult(
+            allowed=False,
+            reason_codes=reasons,
+            pause_reason_code=pause_code,
+        )
+
+    size_note: Optional[str] = None
+    risk_mult = 1.0
+    event_warning: Optional[str] = None
+    if event_eval is not None:
+        if event_eval.action == "REDUCE":
+            size_note = event_eval.size_note or "REDUCED SIZE: half risk"
+            risk_mult = 0.5
+        elif event_eval.action == "WARN":
+            event_warning = event_eval.warn_line
+
+    return PreTradeCheckResult(
+        allowed=True,
+        reason_codes=[],
+        size_note=size_note,
+        risk_multiplier=risk_mult,
+        event_warning=event_warning,
+        pause_reason_code=None,
+    )
+
+
 def build_signal_record(
     smc_sig: SmcSignal,
     symbol: str,
@@ -125,6 +197,9 @@ def build_signal_record(
     expiry_bars: int = 48,
     created_price: Optional[float] = None,
     atr_at_created: Optional[float] = None,
+    size_note: Optional[str] = None,
+    risk_multiplier: float = 1.0,
+    event_warning: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Create standardized signal dictionary from an actionable SmcSignal."""
     direction = str(smc_sig.action).upper()
@@ -151,6 +226,9 @@ def build_signal_record(
         "rr_ratio": smc_sig.rr_ratio,
         "rr_tp2": smc_sig.rr_tp2,
         "reason": smc_sig.reason,
+        "size_note": size_note,
+        "risk_multiplier": float(risk_multiplier),
+        "event_warning": event_warning,
         "created_ts": now_ts,
         "created_iso": iso_now,
         "expiry_ts": expiry_ts,
@@ -161,6 +239,7 @@ def build_signal_record(
         "closed_ts": None,
         "closed_price": None,
         "outcome": None,
+        "expire_reason": None,
         "realized_r": None,
         "gross_r": None,
     }
@@ -334,6 +413,7 @@ def advance_signal_lifecycle(
         if hit_sl_price or invalid_close:
             active["status"] = "INVALIDATED"
             active["outcome"] = "INVALIDATED"
+            active["expire_reason"] = "INVALIDATED_SL" if hit_sl_price else "INVALIDATED_ZONE"
             active["closed_ts"] = now_ts
             active["closed_price"] = exit_ref if (is_tick and exit_ref is not None) else bar_close
             active["gross_r"] = 0.0
@@ -349,6 +429,7 @@ def advance_signal_lifecycle(
             active["status"] = "ACTIVE"
             active["entry_touched"] = True
             active["entry_touched_ts"] = now_ts
+            active["expire_reason"] = "NONE"
             fill_px = entry_fill_ref if entry_fill_ref is not None else entry_price
             return {
                 "action": "monitoring_active",
@@ -365,6 +446,7 @@ def advance_signal_lifecycle(
                 if favorable_move > chase_protection_r * risk_dist:
                     active["status"] = "CANCELLED"
                     active["outcome"] = "CANCELLED"
+                    active["expire_reason"] = "CANCELLED_MISSED"
                     active["closed_ts"] = now_ts
                     active["closed_price"] = chase_ref
                     active["gross_r"] = 0.0
@@ -379,6 +461,7 @@ def advance_signal_lifecycle(
         if hit_tp_before_entry:
             active["status"] = "EXPIRED"
             active["outcome"] = "EXPIRED"
+            active["expire_reason"] = "EXPIRED_TP1_BEFORE_FILL"
             active["closed_ts"] = now_ts
             active["closed_price"] = exit_ref if (is_tick and exit_ref is not None) else bar_close
             active["gross_r"] = 0.0
@@ -394,6 +477,7 @@ def advance_signal_lifecycle(
         if now_ts >= expiry_ts:
             active["status"] = "EXPIRED"
             active["outcome"] = "EXPIRED"
+            active["expire_reason"] = "EXPIRED_AGE"
             active["closed_ts"] = now_ts
             active["closed_price"] = exit_ref if (is_tick and exit_ref is not None) else bar_close
             active["gross_r"] = 0.0
@@ -509,12 +593,29 @@ class SignalOnlyEngine:
         notifier: Optional[TelegramNotifier] = None,
         bucket_stats: Optional[BucketStatsTracker] = None,
         price_feed: Optional[PriceFeed] = None,
+        event_calendar: Optional[EventCalendar] = None,
+        shock_guard: Optional[VolatilityShockGuard] = None,
+        scan_logger: Optional[ScanLogStore] = None,
     ):
         self.cfg = cfg
         self.client = client
         self.signal_logger = logger or SignalLogger(cfg.signals_log_file)
         self.notifier = notifier or telegram_notifier
         self.price_feed = price_feed
+        self.event_calendar = event_calendar or EventCalendar(cfg.events)
+        self.shock_guard = shock_guard or VolatilityShockGuard(cfg.shock)
+        if scan_logger is not None:
+            self.scan_logger = scan_logger
+        elif getattr(cfg.scan_log, "enabled", True):
+            default_scan_db = (
+                self.signal_logger.log_path.parent / "scan_log.db"
+                if logger is not None
+                else cfg.scan_log.db_path
+            )
+            self.scan_logger = ScanLogStore(cfg.scan_log, db_path=default_scan_db)
+        else:
+            self.scan_logger = None
+
         self.smc_strategy = SmcStrategy(cfg.strategy, cfg.risk)
         if bucket_stats is not None:
             self.bucket_stats = bucket_stats
@@ -532,6 +633,11 @@ class SignalOnlyEngine:
         self.last_price: Optional[float] = None
         self.last_diagnostic: Dict[str, Any] = {}
         self._last_slow_candle_ts: Optional[int] = None
+        self.manual_paused: bool = bool(getattr(cfg, "manual_pause", False))
+        self.daily_loss_paused: bool = False
+        self.loss_streak_paused: bool = False
+        self.last_event_eval: Optional[EventEvaluation] = None
+        self.last_shock_status: Optional[ShockStatus] = None
 
     def initialize(self):
         """Read-only initialization (discovers BTCUSD product ID without auth calls)."""
@@ -627,11 +733,125 @@ class SignalOnlyEngine:
             self._safe_notify_followup(active, notif["event"], notif["detail"])
         return update
 
+    def _handle_event_window_on_existing_signal(
+        self,
+        active_sig: Dict[str, Any],
+        now_ts: int,
+        event_eval: EventEvaluation,
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Enforce event BLOCK window rules on existing signals:
+        - PENDING_ENTRY: cancel immediately with status CANCELLED, expire_reason EVENT_WINDOW, and send 1 Telegram alert.
+        - ACTIVE: do not close automatically; send Telegram advisory once per window start.
+        """
+        if event_eval.action != "BLOCK":
+            return None
+
+        ev_primary = event_eval.primary_event or {}
+        ev_id = str(ev_primary.get("id") or "EVENT_WINDOW")
+        ev_label = str(ev_primary.get("label") or "High-impact macro event")
+        step_secs = 3600 if self.cfg.strategy.timeframe == "1h" else 900
+        cooldown_secs = max(1, int(self.cfg.strategy.signal_cooldown_bars)) * step_secs
+
+        if active_sig.get("status") == "PENDING_ENTRY":
+            active_sig["status"] = "CANCELLED"
+            active_sig["outcome"] = "CANCELLED"
+            active_sig["expire_reason"] = "EVENT_WINDOW"
+            active_sig["closed_ts"] = now_ts
+            active_sig["closed_price"] = self.last_price or active_sig.get("entry_price")
+            active_sig["gross_r"] = 0.0
+            active_sig["realized_r"] = 0.0
+            self.last_cooldown_until_ts = max(self.last_cooldown_until_ts, now_ts + cooldown_secs)
+            self.signal_logger.upsert_signal(active_sig)
+            try:
+                if self.bucket_stats is not None:
+                    self.bucket_stats.update_from_signal(active_sig, save=True)
+            except Exception as e:
+                log.warning("Incremental bucket stats update skipped: %s", e)
+            self._safe_notify_followup(
+                active_sig,
+                "CANCELLED",
+                f"EVENT_WINDOW: {ev_label} ({ev_primary.get('iso_utc', '')})",
+            )
+            return {
+                "action": "signal_cancelled",
+                "signal": active_sig,
+                "event": "CANCELLED",
+                "expire_reason": "EVENT_WINDOW",
+            }
+
+        if active_sig.get("status") == "ACTIVE":
+            if active_sig.get("event_advisory_sent_id") != ev_id:
+                active_sig["event_advisory_sent_id"] = ev_id
+                self.signal_logger.upsert_signal(active_sig)
+                self.notifier.send_message(
+                    f"⚠️ Event risk ({ev_label}): consider moving SL to breakeven or closing partially.\n"
+                    f"Signal ID: {active_sig.get('id')}"
+                )
+        return None
+
+    def get_pause_state(self, now_ts: Optional[int] = None) -> Dict[str, Any]:
+        """Return structured pause state & exact reason code for status pills and UI badges."""
+        ts = int(time.time() if now_ts is None else now_ts)
+        ev_eval = self.last_event_eval or (
+            self.event_calendar.evaluate_at(ts, auto_reload=False) if self.event_calendar else None
+        )
+        sh_stat = self.last_shock_status
+        shock_active = bool(
+            sh_stat is not None and (sh_stat.active or (sh_stat.cooldown_until_ts and ts < sh_stat.cooldown_until_ts))
+        )
+        feed_stale = bool(self.price_feed is not None and self.price_feed.is_stale(now_ts=ts))
+
+        if self.manual_paused:
+            return {"paused": True, "reason_code": "PAUSED_MANUAL", "label": "Paused: Manual"}
+        if self.daily_loss_paused:
+            return {"paused": True, "reason_code": "PAUSED_DAILY_LOSS", "label": "Paused: Daily Loss"}
+        if self.loss_streak_paused:
+            return {"paused": True, "reason_code": "PAUSED_LOSS_STREAK", "label": "Paused: Loss Streak"}
+        if ev_eval is not None and ev_eval.action == "BLOCK":
+            return {"paused": True, "reason_code": "EVENT_BLOCK", "label": "Paused: Event Window"}
+        if shock_active:
+            return {"paused": True, "reason_code": "VOLATILITY_SHOCK", "label": "Paused: Volatility Shock"}
+        if feed_stale:
+            return {"paused": True, "reason_code": "STALE_FEED", "label": "Paused: Stale Feed"}
+        return {"paused": False, "reason_code": None, "label": "Scanning"}
+
+    def _record_scan_log(
+        self,
+        bar_ts: int,
+        regime: str,
+        htf_bias: str,
+        session: str,
+        price: Optional[float],
+        atr_val: Optional[float],
+        status: str,
+        reason_codes: List[str],
+        ts_now: int,
+        details: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        if self.scan_logger is None:
+            return
+        try:
+            self.scan_logger.record_scan(
+                bar_ts=bar_ts,
+                regime=regime,
+                htf_bias=htf_bias,
+                session=session,
+                price=price,
+                atr=atr_val,
+                status=status,
+                reason_codes=reason_codes,
+                scanned_at_ts=ts_now,
+                details=details,
+            )
+        except Exception as e:
+            log.warning("Failed to record scan_log row: %s", e)
+
     def run_fast_tick(self, now_ts: Optional[int] = None) -> Dict[str, Any]:
         """
         Fast path: runs ONLY while a signal is PENDING_ENTRY or ACTIVE.
         Evaluates live WebSocket tick (bid/ask/last_price) for zone touch/fill,
-        TP1, TP2, SL, chase protection, invalidation, and expiry.
+        TP1, TP2, SL, chase protection, event-window BLOCK rules, invalidation, and expiry.
         """
         ts_now = int(time.time() if now_ts is None else now_ts)
         active_sig = self.signal_logger.get_active_signal()
@@ -639,6 +859,13 @@ class SignalOnlyEngine:
             return {"timestamp": ts_now, "status": "ok", "action": "idle", "mode": "SIGNAL_ONLY"}
 
         live_p, bid, ask, is_stale = self._read_live_quotes(now_ts=ts_now)
+        if self.event_calendar is not None:
+            ev_eval = self.event_calendar.evaluate_at(ts_now, auto_reload=True)
+            self.last_event_eval = ev_eval
+            ev_upd = self._handle_event_window_on_existing_signal(active_sig, ts_now, ev_eval)
+            if ev_upd is not None:
+                return {"timestamp": ts_now, "status": "ok", "mode": "SIGNAL_ONLY", **ev_upd}
+
         if live_p is None:
             return {
                 "timestamp": ts_now,
@@ -689,7 +916,8 @@ class SignalOnlyEngine:
     ) -> Dict[str, Any]:
         """
         Slow path: triggered on 15m candle close (WS candlestick event or HH:MM:03 UTC).
-        Uses strictly closed 15m/1h/4h candles from PriceFeed cache, pauses if feed age > 5s,
+        Uses strictly closed 15m/1h/4h candles from PriceFeed cache, checks volatility shock
+        and event-risk calendar via shared pre-trade checks, writes one row per bar to scan_log,
         and enforces manual Limit-Order Plan distance/approach checks before alerting.
         """
         if self.btc_product_id is None:
@@ -697,24 +925,13 @@ class SignalOnlyEngine:
 
         ts_now = int(time.time() if now_ts is None else now_ts)
         result: Dict[str, Any] = {"timestamp": ts_now, "status": "ok", "action": "none", "mode": "SIGNAL_ONLY"}
+        bar_secs = 3600 if self.cfg.strategy.timeframe == "1h" else 900
 
-        active_sig = self.signal_logger.get_active_signal()
-        if active_sig is not None:
-            return self.run_fast_tick(now_ts=ts_now)
+        # Refresh optional live derivatives (OI & funding_rate) when PriceFeed is wired
+        if self.price_feed is not None:
+            self.price_feed.refresh_derivatives_metrics(now_ts=ts_now)
 
         live_p, bid, ask, is_stale = self._read_live_quotes(now_ts=ts_now)
-        if self.price_feed is not None and is_stale:
-            result["action"] = "stale_feed"
-            result["reason"] = "STALE FEED"
-            self.last_diagnostic = {
-                **(self.last_diagnostic or {}),
-                "timestamp": ts_now,
-                "price": live_p,
-                "feed_status": "STALE FEED",
-                "reason": "STALE FEED",
-                "loop_path": "slow_scan",
-            }
-            return result
 
         if self.price_feed is not None:
             self.price_feed.ensure_candles_fresh(now_ts=ts_now)
@@ -734,24 +951,148 @@ class SignalOnlyEngine:
             return result
 
         latest_bar_ts = int(df_15m["time"].iloc[-1]) if "time" in df_15m.columns else (closed_candle_ts or ts_now)
+        regime = detect_regime(df_15m)
+        adx_val = float(adx(df_15m, 14).iloc[-1]) if len(df_15m) >= 15 else 0.0
+        atr_val = float(atr(df_15m, 14).iloc[-1]) if len(df_15m) >= 15 else 0.0
+        _, sess_now = is_in_trading_session(latest_bar_ts, self.cfg.strategy)
+
+        # Evaluate event calendar & reactive volatility-shock guard
+        ev_eval = self.event_calendar.evaluate_at(ts_now, auto_reload=True) if self.event_calendar else EventEvaluation("NONE", [], None)
+        self.last_event_eval = ev_eval
+
+        oi_chg = self.price_feed.get_oi_change_1h_pct(now_ts=ts_now) if self.price_feed is not None else None
+        funding_pct = self.price_feed.funding_rate if self.price_feed is not None else None
+        shock_stat = self.shock_guard.evaluate(
+            df_15m=df_15m,
+            bar_ts=latest_bar_ts,
+            bar_secs=bar_secs,
+            atr_val=atr_val,
+            oi_change_1h_pct=oi_chg,
+            funding_rate_pct=funding_pct,
+        )
+        self.last_shock_status = shock_stat
+        if shock_stat.newly_triggered:
+            self.notifier.send_message(
+                f"⚡ VOLATILITY SHOCK GUARD TRIGGERED ({self.btc_symbol})\n"
+                f"Triggers: {', '.join(shock_stat.triggers)}\n"
+                f"New signals paused for {self.cfg.shock.cooldown_bars} bars."
+            )
+
+        # Handle active signal if one exists
+        active_sig = self.signal_logger.get_active_signal()
+        if active_sig is not None:
+            tick_res = self.run_fast_tick(now_ts=ts_now)
+            still_active = self.signal_logger.get_active_signal()
+            if still_active is not None and (force or self._last_slow_candle_ts != latest_bar_ts):
+                self._last_slow_candle_ts = latest_bar_ts
+                self._record_scan_log(
+                    bar_ts=latest_bar_ts,
+                    regime=regime.value,
+                    htf_bias=str(still_active.get("htf_bias") or "NEUTRAL"),
+                    session=sess_now,
+                    price=live_p or float(df_15m["close"].iloc[-1]),
+                    atr_val=atr_val,
+                    status="SCANNED",
+                    reason_codes=["ACTIVE_SIGNAL_EXISTS"],
+                    ts_now=ts_now,
+                    details={"active_signal_id": still_active.get("id")},
+                )
+            return tick_res
+
         if not force and self._last_slow_candle_ts == latest_bar_ts:
             result["action"] = "already_scanned"
             result["reason"] = f"Closed candle {latest_bar_ts} already scanned"
             return result
         self._last_slow_candle_ts = latest_bar_ts
 
-        regime = detect_regime(df_15m)
-        adx_val = float(adx(df_15m, 14).iloc[-1]) if len(df_15m) >= 15 else 0.0
-        atr_val = float(atr(df_15m, 14).iloc[-1]) if len(df_15m) >= 15 else 0.0
+        if self.price_feed is not None and is_stale:
+            result["action"] = "stale_feed"
+            result["reason"] = "STALE FEED"
+            self._record_scan_log(
+                bar_ts=latest_bar_ts,
+                regime=regime.value,
+                htf_bias="UNKNOWN",
+                session=sess_now,
+                price=live_p,
+                atr_val=atr_val,
+                status="STALE_FEED",
+                reason_codes=["STALE_FEED"],
+                ts_now=ts_now,
+            )
+            self.last_diagnostic = {
+                **(self.last_diagnostic or {}),
+                "timestamp": ts_now,
+                "price": live_p,
+                "regime": regime.value,
+                "adx": round(adx_val, 2),
+                "atr": round(atr_val, 2),
+                "feed_status": "STALE FEED",
+                "reason": "STALE FEED",
+                "loop_path": "slow_scan",
+            }
+            return result
 
         if live_p is None:
             live_p = float(df_15m["close"].iloc[-1])
             self.last_price = live_p
 
+        # Shared pre-trade checks (manual/loss pauses, volatility shock, event calendar)
+        pre_check = evaluate_shared_pre_trade_checks(
+            now_ts=ts_now,
+            event_eval=ev_eval,
+            shock_status=shock_stat,
+            manual_pause=self.manual_paused,
+            daily_loss_paused=self.daily_loss_paused,
+            loss_streak_paused=self.loss_streak_paused,
+        )
+        if not pre_check.allowed:
+            primary_reason = pre_check.reason_codes[0]
+            result["action"] = "stay_flat"
+            result["reason"] = primary_reason
+            self._record_scan_log(
+                bar_ts=latest_bar_ts,
+                regime=regime.value,
+                htf_bias="NEUTRAL",
+                session=sess_now,
+                price=live_p,
+                atr_val=atr_val,
+                status="PAUSED",
+                reason_codes=pre_check.reason_codes,
+                ts_now=ts_now,
+                details={
+                    "event_action": ev_eval.action,
+                    "shock_triggers": shock_stat.triggers,
+                },
+            )
+            self.last_diagnostic = {
+                "timestamp": ts_now,
+                "price": live_p,
+                "regime": regime.value,
+                "adx": round(adx_val, 2),
+                "atr": round(atr_val, 2),
+                "reason": primary_reason,
+                "reason_codes": pre_check.reason_codes,
+                "feed_status": "STALE FEED" if is_stale else "LIVE",
+                "loop_path": "slow_scan",
+            }
+            return result
+
         if ts_now < self.last_cooldown_until_ts:
             rem = self.last_cooldown_until_ts - ts_now
             result["action"] = "cooldown"
             result["reason"] = f"Cooldown active ({rem}s remaining)"
+            self._record_scan_log(
+                bar_ts=latest_bar_ts,
+                regime=regime.value,
+                htf_bias="NEUTRAL",
+                session=sess_now,
+                price=live_p,
+                atr_val=atr_val,
+                status="SCANNED",
+                reason_codes=["COOLDOWN"],
+                ts_now=ts_now,
+                details={"cooldown_sec": rem},
+            )
             self.last_diagnostic = {
                 "timestamp": ts_now,
                 "price": live_p,
@@ -765,8 +1106,20 @@ class SignalOnlyEngine:
             return result
 
         if regime in (MarketRegime.CHAOS, MarketRegime.UNKNOWN):
+            r_code = "REGIME_CHAOS" if regime == MarketRegime.CHAOS else "REGIME_BLOCKED"
             result["action"] = "stay_flat"
             result["reason"] = f"Regime is {regime.value} (Blocked)"
+            self._record_scan_log(
+                bar_ts=latest_bar_ts,
+                regime=regime.value,
+                htf_bias="NEUTRAL",
+                session=sess_now,
+                price=live_p,
+                atr_val=atr_val,
+                status="SCANNED",
+                reason_codes=[r_code],
+                ts_now=ts_now,
+            )
             self.last_diagnostic = {
                 "timestamp": ts_now,
                 "price": live_p,
@@ -779,12 +1132,32 @@ class SignalOnlyEngine:
             }
             return result
 
-        smc_sig = self.smc_strategy.evaluate(df_15m, df_1h, df_4h=df_4h, allow_pending_zone=True)
+        smc_sig = self.smc_strategy.evaluate(
+            df_15m,
+            df_1h,
+            df_4h=df_4h,
+            allow_pending_zone=True,
+            skip_legacy_nfp=bool(self.event_calendar is not None),
+        )
         result["smc"] = smc_sig.to_dict()
 
         if smc_sig.action == "flat":
+            r_code = smc_sig.reason_code or "NO_SETUP"
+            scan_status = "OUTSIDE_SESSION" if r_code == "OUTSIDE_SESSION" else "SCANNED"
             result["action"] = "stay_flat"
             result["reason"] = smc_sig.reason
+            self._record_scan_log(
+                bar_ts=latest_bar_ts,
+                regime=regime.value,
+                htf_bias=smc_sig.htf_bias,
+                session=smc_sig.session if smc_sig.session != "NONE" else sess_now,
+                price=live_p,
+                atr_val=atr_val,
+                status=scan_status,
+                reason_codes=[r_code],
+                ts_now=ts_now,
+                details={"reason": smc_sig.reason},
+            )
             self.last_diagnostic = {
                 "timestamp": ts_now,
                 "price": live_p,
@@ -809,6 +1182,18 @@ class SignalOnlyEngine:
             log.info("Limit-order plan skipped: %s (live=%.2f entry=%.2f zone=%s)", plan_reason, live_p, smc_sig.entry_price or 0.0, smc_sig.entry_zone)
             result["action"] = "stay_flat"
             result["reason"] = plan_reason
+            self._record_scan_log(
+                bar_ts=latest_bar_ts,
+                regime=regime.value,
+                htf_bias=smc_sig.htf_bias,
+                session=smc_sig.session,
+                price=live_p,
+                atr_val=atr_val,
+                status="SCANNED",
+                reason_codes=[plan_reason],
+                ts_now=ts_now,
+                details={"entry_price": smc_sig.entry_price, "entry_zone": smc_sig.entry_zone},
+            )
             self.last_diagnostic = {
                 "timestamp": ts_now,
                 "price": live_p,
@@ -831,10 +1216,26 @@ class SignalOnlyEngine:
             expiry_bars=self.cfg.strategy.signal_expiry_bars,
             created_price=live_p,
             atr_at_created=atr_val,
+            size_note=pre_check.size_note,
+            risk_multiplier=pre_check.risk_multiplier,
+            event_warning=pre_check.event_warning,
         )
 
         self.signal_logger.upsert_signal(sig_doc)
         self._safe_notify_new(sig_doc)
+
+        self._record_scan_log(
+            bar_ts=latest_bar_ts,
+            regime=regime.value,
+            htf_bias=smc_sig.htf_bias,
+            session=smc_sig.session,
+            price=live_p,
+            atr_val=atr_val,
+            status="SCANNED",
+            reason_codes=["SIGNAL_CREATED"],
+            ts_now=ts_now,
+            details={"signal_id": sig_doc["id"], "size_note": pre_check.size_note},
+        )
 
         result["action"] = "new_signal"
         result["signal"] = sig_doc

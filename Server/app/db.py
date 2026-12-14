@@ -44,6 +44,7 @@ async def connect_mongo():
             config.mongodb_trades_collection,
             config.mongodb_equity_collection,
             config.mongodb_subscribers_collection,
+            config.mongodb_scan_log_collection,
         ):
             if col_name and col_name not in existing_cols:
                 try:
@@ -56,6 +57,8 @@ async def connect_mongo():
             await sig_col.create_index([("created_ts", -1)])
             sub_col = db_manager.db[config.mongodb_subscribers_collection]
             await sub_col.create_index("chat_id", unique=True)
+            scan_col = db_manager.db[config.mongodb_scan_log_collection]
+            await scan_col.create_index("bar_ts", unique=True)
         except Exception as idx_exc:
             log.debug("Index creation skipped on Mongo collections: %s", idx_exc)
         log.info(
@@ -162,6 +165,19 @@ async def remove_telegram_subscriber(chat_id: str):
             )
         except Exception as e:
             log.error("Failed to deactivate Telegram subscriber in MongoDB: %s", e)
+
+
+async def save_scan_log_to_db(scan_doc: Dict[str, Any]):
+    if db_manager.db is not None and scan_doc.get("bar_ts") is not None:
+        try:
+            doc = dict(scan_doc)
+            await db_manager.db[config.mongodb_scan_log_collection].update_one(
+                {"bar_ts": int(doc["bar_ts"])},
+                {"$set": doc},
+                upsert=True,
+            )
+        except Exception as e:
+            log.error("Failed to save scan_log row to MongoDB: %s", e)
 
 
 async def get_telegram_subscribers() -> List[Dict[str, Any]]:

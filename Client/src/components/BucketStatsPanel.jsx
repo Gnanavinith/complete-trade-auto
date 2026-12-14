@@ -37,12 +37,12 @@ export default function BucketStatsPanel({ bucketData, onRefresh, loading }) {
 
   return (
     <Card className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+        <div className="min-w-0">
           <h2 className="text-[1.25rem] font-semibold text-[var(--text)]">
             Bayesian Bucket Posteriors &amp; Credible Intervals
           </h2>
-          <p className="text-[0.75rem] font-mono text-[var(--text-muted)] mt-0.5 tabular-nums">
+          <p className="text-[0.75rem] font-mono text-[var(--text-muted)] mt-0.5 tabular-nums truncate">
             Prior Beta({meta.prior_alpha ?? 2}, {meta.prior_beta ?? 3}) · Shrink M={meta.shrinkage_strength ?? 10} · Payoff M_r={meta.payoff_shrinkage_strength ?? 5} · Threshold n ≥ {minN}
           </p>
         </div>
@@ -50,7 +50,7 @@ export default function BucketStatsPanel({ bucketData, onRefresh, loading }) {
           type="button"
           onClick={onRefresh}
           disabled={loading}
-          className="min-h-[44px] self-start sm:self-auto rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] text-[0.75rem] font-medium px-3.5 py-2 hover:bg-[var(--border)]/50 disabled:opacity-50 cursor-pointer"
+          className="min-h-[40px] rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] text-[0.75rem] font-medium px-3.5 py-2 hover:bg-[var(--border)]/50 disabled:opacity-50 shrink-0 cursor-pointer"
         >
           {loading ? 'Refreshing…' : 'Refresh Stats'}
         </button>
@@ -178,9 +178,9 @@ export default function BucketStatsPanel({ bucketData, onRefresh, loading }) {
                   const meanPct = Math.max(0, Math.min(100, Number(b.p_win || 0) * 100))
                   return (
                     <tr key={b.key} className="hover:bg-[var(--surface-2)]/70">
-                      <td className="p-3">
-                        <div className="font-sans font-medium text-[var(--text)]">{b.label}</div>
-                        <div className="text-[0.75rem] text-[var(--text-muted)]">{b.dimension}</div>
+                      <td className="p-3 max-w-[220px]">
+                        <div className="font-sans font-medium text-[var(--text)] truncate" title={b.label}>{b.label}</div>
+                        <div className="text-[0.75rem] text-[var(--text-muted)] truncate">{b.dimension}</div>
                       </td>
                       <td className="p-3 text-right font-semibold">{b.n}</td>
                       <td className="p-3 text-center text-[var(--text-muted)]">{b.wins}/{b.losses}/{b.be}</td>

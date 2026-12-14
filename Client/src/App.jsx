@@ -2,6 +2,8 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import {
   getBucketStats,
   getConfig,
+  getScanLog,
+  getScanLogSummary,
   getSignals,
   getStatus,
   normalizeStatusResponse,
@@ -14,6 +16,8 @@ import Badge from './components/ui/Badge.jsx'
 import Navbar from './components/Navbar.jsx'
 import HeroStatusCard from './components/HeroStatusCard.jsx'
 import RulesFiltersCard from './components/RulesFiltersCard.jsx'
+import EventsCard from './components/EventsCard.jsx'
+import WhyNoSignalPanel from './components/WhyNoSignalPanel.jsx'
 import StatCard, { MiniSparkline } from './components/ui/StatCard.jsx'
 import Toast from './components/ui/Toast.jsx'
 import { PanelSkeleton } from './components/ui/Skeleton.jsx'
@@ -49,6 +53,8 @@ export default function App() {
   const [status, setStatus] = useState(null)
   const [cfg, setCfg] = useState(null)
   const [signals, setSignals] = useState([])
+  const [scanRows, setScanRows] = useState([])
+  const [scanSummary, setScanSummary] = useState(null)
   const [signalLimit, setSignalLimit] = useState(100)
   const [bucketData, setBucketData] = useState(null)
   const [backtest, setBacktest] = useState(null)
@@ -116,10 +122,13 @@ export default function App() {
         return st
       }).catch(() => null)
 
+      const from24h = Math.floor(Date.now() / 1000) - 86400
       const pCfg = getConfig().then((c) => { if (c) setCfg(c); return c }).catch(() => null)
       const pSigs = getSignals(lim).then((sigs) => { if (Array.isArray(sigs)) setSignals(sigs); return sigs }).catch(() => null)
+      const pScans = getScanLog({ from: from24h, limit: 200 }).then((rows) => { if (Array.isArray(rows)) setScanRows(rows); return rows }).catch(() => null)
+      const pScanSum = getScanLogSummary({ from: from24h }).then((s) => { if (s) setScanSummary(s); return s }).catch(() => null)
 
-      await Promise.all([pStatus, pCfg, pSigs])
+      await Promise.all([pStatus, pCfg, pSigs, pScans, pScanSum])
       setErr(null)
     } catch (e) {
       setErr(String(e))
@@ -347,17 +356,32 @@ export default function App() {
   const feedIsStale = Boolean(status && (feed?.is_stale || (feedAgeSec !== null && feedAgeSec > 5)))
   const latAvgMs = feed?.latency_avg_ms
   const latP95Ms = feed?.latency_p95_ms
+  const pauseState = status?.pause_state || null
+  const eventsState = status?.events || null
+  const shockState = status?.shock || null
+  const eventWindowActive = Boolean(eventsState?.active_window?.in_window)
+  const shockActive = Boolean(shockState?.active)
 
-  const connLabel = feedIsStale
+  const connLabel = pauseState?.paused
+    ? pauseState.label
+    : feedIsStale
     ? `STALE FEED${feedAgeSec !== null ? ` (${fmtDuration(feedAgeSec)})` : ''}`
     : feed?.rest_fallback_active
     ? `REST Fallback${feedAgeSec !== null ? ` · ${Math.round(feedAgeSec)}s` : ''}`
     : wsState === 'live'
-    ? `Live${feedAgeSec !== null ? ` · ${Math.round(feedAgeSec)}s` : ''}${latP95Ms !== null && latP95Ms !== undefined ? ` · p95 ${Math.round(latP95Ms)}ms` : ''}`
+    ? `Live${feedAgeSec !== null ? ` · ${Math.round(feedAgeSec)}s` : ''}`
     : wsState === 'paused'
-    ? 'Paused'
+    ? 'Paused: Tab Hidden'
     : 'Reconnecting'
-  const connTone = feedIsStale || feed?.rest_fallback_active ? 'warn' : wsState === 'live' ? 'long' : 'info'
+  const connLatency = wsState === 'live' && !pauseState?.paused && !feedIsStale && !feed?.rest_fallback_active && latP95Ms !== null && latP95Ms !== undefined
+    ? `p95 ${Math.round(latP95Ms)}ms`
+    : null
+  const connTooltip = [
+    connLabel,
+    latAvgMs !== null && latAvgMs !== undefined ? `avg ${Math.round(latAvgMs)}ms` : null,
+    latP95Ms !== null && latP95Ms !== undefined ? `p95 ${Math.round(latP95Ms)}ms` : null,
+  ].filter(Boolean).join(' · ')
+  const connTone = pauseState?.paused || feedIsStale || feed?.rest_fallback_active ? 'warn' : wsState === 'live' ? 'long' : 'info'
 
   const resolvedCount = Number(stats.resolved_trades ?? (Number(stats.wins ?? 0) + Number(stats.losses ?? 0)))
   const lowSampleWinRate = resolvedCount < 30
@@ -375,16 +399,20 @@ export default function App() {
   }, [priceHistory, btcPrice])
 
   return (
-    <div className="min-h-[100dvh] bg-[var(--bg)] text-[var(--text)] pb-28 md:pb-8">
+    <div className="min-h-[100dvh] bg-[var(--bg)] text-[var(--text)] pb-10">
       <Navbar
         tabs={TABS}
         activeTab={activeTab}
         onTab={handleTabChange}
         counts={{ signals: signals.length }}
         priceText={btcPrice > 0 ? money(btcPrice) : '—'}
-        signalText={activeSignal ? activeSignal.status : 'Scanning'}
+        signalText={activeSignal ? activeSignal.status : (pauseState?.paused ? pauseState.label : 'Scanning')}
         connTone={connTone}
         connLabel={connLabel}
+        connLatency={connLatency}
+        connTooltip={connTooltip}
+        eventWindowActive={eventWindowActive}
+        shockActive={shockActive}
         onScan={scanNow}
         scanning={scanning}
         onTestTelegram={sendTestTelegram}
@@ -393,7 +421,7 @@ export default function App() {
         onToggleTheme={toggleTheme}
       />
 
-      <main className="max-w-[1280px] mx-auto px-4 pt-4 sm:pt-6 space-y-4 sm:space-y-6">
+      <main className="cta-container cta-main space-y-4 sm:space-y-6">
         {err && (
           <div role="alert" className="rounded-[12px] border border-[var(--short)]/35 bg-[var(--short-bg)] text-[var(--short-text)] p-3 text-[0.875rem] flex items-center justify-between gap-2">
             <span>{err}</span>
@@ -418,10 +446,13 @@ export default function App() {
               bucketEstimate={status?.bucket_estimate}
               feed={feed}
               feedIsStale={feedIsStale}
+              pauseState={pauseState}
+              eventWindow={eventsState?.active_window}
+              shockState={shockState}
             />
 
-            {/* 4-Item KPI Strip (constant geometry to minimize CLS) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            {/* Responsive auto-fit KPI strip */}
+            <div className="cta-kpi-grid">
               <StatCard
                 label="Live BTC Price"
                 value={btcPrice > 0 ? money(btcPrice) : '—'}
@@ -503,6 +534,11 @@ export default function App() {
             </div>
 
             <RulesFiltersCard cfg={cfg} diag={diag} smcDiag={smcDiag} feed={feed} />
+
+            <div className="cta-events-grid">
+              <EventsCard eventsState={eventsState} />
+              <WhyNoSignalPanel scanRows={scanRows} summary={scanSummary} />
+            </div>
 
             <Suspense fallback={<PanelSkeleton />}>
               <PerformanceCharts signals={signals} />

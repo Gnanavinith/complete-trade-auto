@@ -64,6 +64,16 @@ def _to_float(val: Any) -> Optional[float]:
         return None
 
 
+def _to_float_signed(val: Any) -> Optional[float]:
+    if val is None or val == "":
+        return None
+    try:
+        f = float(val)
+        return f if np.isfinite(f) else None
+    except (TypeError, ValueError):
+        return None
+
+
 class PriceFeed:
     """
     Thread-safe / asyncio-friendly single source of truth for BTC market prices,
@@ -94,6 +104,9 @@ class PriceFeed:
         self.bid: Optional[float] = None
         self.ask: Optional[float] = None
         self.mark_price: Optional[float] = None
+        self.open_interest: Optional[float] = None
+        self.funding_rate: Optional[float] = None  # Delta percentage units (e.g. 0.05 = 0.05%)
+        self._oi_history: Deque[tuple[float, float]] = deque(maxlen=4000)
         self.last_update_ts: Optional[float] = None
         self.exchange_ts: Optional[float] = None
         self.feed_source: str = "none"
@@ -166,6 +179,35 @@ class PriceFeed:
             "samples": len(samples),
         }
 
+    def _record_oi_locked(self, oi_val: Optional[float], ts_sec: float) -> None:
+        if oi_val is None or oi_val <= 0:
+            return
+        self.open_interest = float(oi_val)
+        self._oi_history.append((float(ts_sec), float(oi_val)))
+        cutoff = float(ts_sec) - 7200.0  # keep 2h buffer for 1h lookback
+        while len(self._oi_history) > 2 and self._oi_history[0][0] < cutoff:
+            self._oi_history.popleft()
+
+    def get_oi_change_1h_pct(self, now_ts: Optional[float] = None, window_sec: int = 3600) -> Optional[float]:
+        """Compute % change in open interest over ~1 hour if >= 50 min of history exists."""
+        with self._lock:
+            if self.open_interest is None or len(self._oi_history) < 2:
+                return None
+            now = float(self.last_update_ts or time.time()) if now_ts is None else float(now_ts)
+            oldest_ts, oldest_oi = self._oi_history[0]
+            if (now - oldest_ts) < max(300.0, window_sec * 0.75):
+                return None
+            target_ts = now - float(window_sec)
+            ref_oi = oldest_oi
+            for ts_i, oi_i in self._oi_history:
+                if ts_i <= target_ts:
+                    ref_oi = oi_i
+                else:
+                    break
+            if ref_oi <= 0:
+                return None
+            return ((self.open_interest - ref_oi) / ref_oi) * 100.0
+
     def get_metrics(self, now_ts: Optional[float] = None) -> Dict[str, Any]:
         with self._lock:
             now = time.time() if now_ts is None else float(now_ts)
@@ -184,6 +226,9 @@ class PriceFeed:
                 "bid": self.bid,
                 "ask": self.ask,
                 "mark_price": self.mark_price,
+                "open_interest": self.open_interest,
+                "oi_change_1h_pct": round(self.get_oi_change_1h_pct(now), 3) if self.get_oi_change_1h_pct(now) is not None else None,
+                "funding_rate": self.funding_rate,
                 "last_update_ts": round(self.last_update_ts, 3) if self.last_update_ts is not None else None,
                 "exchange_ts": round(self.exchange_ts, 3) if self.exchange_ts is not None else None,
                 "feed_age_sec": round(age, 3) if age is not None else None,
@@ -286,6 +331,17 @@ class PriceFeed:
                     self.ask = ask_val
                 if mark_val is not None:
                     self.mark_price = mark_val
+                oi_arr = item.get("oi")
+                oi_val = None
+                if isinstance(oi_arr, (list, tuple)) and oi_arr:
+                    oi_val = _to_float(oi_arr[0])
+                else:
+                    oi_val = _to_float(item.get("oi_contracts") or item.get("oi"))
+                if oi_val is not None:
+                    self._record_oi_locked(oi_val, ex_ts or now)
+                fr_val = _to_float_signed(item.get("funding_rate") or data.get("funding_rate"))
+                if fr_val is not None:
+                    self.funding_rate = fr_val
                 if last_val is not None:
                     self.last_price = last_val
                     price_updated = True
@@ -387,6 +443,8 @@ class PriceFeed:
         ask_val = _to_float(quotes.get("best_ask") or ticker.get("best_ask"))
         mark_val = _to_float(ticker.get("mark_price"))
         last_val = _to_float(ticker.get("close") or ticker.get("last_price") or ticker.get("spot_price") or mark_val)
+        oi_val = _to_float(ticker.get("oi_contracts") or ticker.get("oi"))
+        fr_val = _to_float_signed(ticker.get("funding_rate"))
         ex_ts = normalize_epoch_sec(ticker.get("timestamp") or ticker.get("time"))
 
         if last_val is None and mark_val is None and bid_val is None and ask_val is None:
@@ -399,6 +457,10 @@ class PriceFeed:
                 self.ask = ask_val
             if mark_val is not None:
                 self.mark_price = mark_val
+            if oi_val is not None:
+                self._record_oi_locked(oi_val, ex_ts or now)
+            if fr_val is not None:
+                self.funding_rate = fr_val
             if last_val is not None:
                 self.last_price = last_val
             elif mark_val is not None:
@@ -409,6 +471,26 @@ class PriceFeed:
                 self._record_latency(ex_ts, now, "rest_ticker")
             self.feed_source = "rest_fallback"
         return True
+
+    def refresh_derivatives_metrics(self, now_ts: Optional[float] = None) -> None:
+        """Fetch optional funding_rate and open_interest from REST ticker without altering WS feed_source."""
+        if self.client is None:
+            return
+        try:
+            ticker = self.client.get_ticker(self.symbol)
+            if not isinstance(ticker, dict):
+                return
+            now = time.time() if now_ts is None else float(now_ts)
+            oi_val = _to_float(ticker.get("oi_contracts") or ticker.get("oi"))
+            fr_val = _to_float_signed(ticker.get("funding_rate"))
+            ex_ts = normalize_epoch_sec(ticker.get("timestamp") or ticker.get("time"))
+            with self._lock:
+                if oi_val is not None:
+                    self._record_oi_locked(oi_val, ex_ts or now)
+                if fr_val is not None:
+                    self.funding_rate = fr_val
+        except Exception as e:
+            log.debug("Optional derivatives ticker refresh skipped: %s", e)
 
     # ------------------------------------------------------------------
     # Candle Cache (REST Warmup + Gap Fill + Closed-Only Slicing)

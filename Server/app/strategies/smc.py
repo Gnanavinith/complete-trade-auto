@@ -87,6 +87,7 @@ class SmcSignal:
     session: str = "NONE"
     news_blocked: bool = False
     reason: str = ""
+    reason_code: Optional[str] = None
     details: Optional[Dict[str, Any]] = None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -585,15 +586,17 @@ class SmcStrategy(BaseStrategy):
         df_1h: Optional[pd.DataFrame] = None,
         df_4h: Optional[pd.DataFrame] = None,
         allow_pending_zone: bool = False,
+        skip_legacy_nfp: bool = False,
+        precomputed_htf: Optional[Tuple[Literal["BULLISH", "BEARISH", "NEUTRAL"], Dict[str, Any]]] = None,
     ) -> SmcSignal:
         if df_15m is None or len(df_15m) < 40:
-            sig = SmcSignal(action="flat", score=0.0, htf_bias="NEUTRAL", reason="Insufficient 15m candles")
+            sig = SmcSignal(action="flat", score=0.0, htf_bias="NEUTRAL", reason="Insufficient 15m candles", reason_code="INSUFFICIENT_CANDLES")
             self.last_signal = sig
             return sig
 
         curr_ts = df_15m["time"].iloc[-1] if "time" in df_15m.columns else None
 
-        if self.s_cfg.smc_news_filter:
+        if self.s_cfg.smc_news_filter and not skip_legacy_nfp:
             blocked, news_reason = is_high_impact_news_window(
                 curr_ts,
                 blackout_windows=self.s_cfg.news_blackout_windows,
@@ -606,17 +609,21 @@ class SmcStrategy(BaseStrategy):
                     htf_bias="NEUTRAL",
                     news_blocked=True,
                     reason=f"News blackout active: {news_reason}",
+                    reason_code="EVENT_BLOCK",
                 )
                 self.last_signal = sig
                 return sig
 
-        htf_bias, bias_meta = determine_htf_bias(
-            df_1h,
-            df_4h=df_4h,
-            use_ema_filter=self.s_cfg.smc_ema_filter,
-        )
+        if precomputed_htf is not None:
+            htf_bias, bias_meta = precomputed_htf
+        else:
+            htf_bias, bias_meta = determine_htf_bias(
+                df_1h,
+                df_4h=df_4h,
+                use_ema_filter=self.s_cfg.smc_ema_filter,
+            )
         if htf_bias == "NEUTRAL":
-            sig = SmcSignal(action="flat", score=0.0, htf_bias="NEUTRAL", reason="HTF bias is NEUTRAL", details=bias_meta)
+            sig = SmcSignal(action="flat", score=0.0, htf_bias="NEUTRAL", reason="HTF bias is NEUTRAL", reason_code="BIAS_NEUTRAL", details=bias_meta)
             self.last_signal = sig
             return sig
 
@@ -647,6 +654,7 @@ class SmcStrategy(BaseStrategy):
                 score=0.0,
                 htf_bias=htf_bias,
                 reason=f"No recent {target_sweep_side} liquidity sweep",
+                reason_code="NO_SWEEP",
                 details=bias_meta,
             )
             self.last_signal = sig
@@ -662,6 +670,7 @@ class SmcStrategy(BaseStrategy):
                 htf_bias=htf_bias,
                 session=session_name,
                 reason=f"Outside London/NY open session ({session_name})",
+                reason_code="OUTSIDE_SESSION",
                 details=bias_meta,
             )
             self.last_signal = sig
@@ -675,6 +684,7 @@ class SmcStrategy(BaseStrategy):
                 htf_bias=htf_bias,
                 session=session_name,
                 reason=f"{target_sweep_side} swept at {sweep.pool.price:.2f}; awaiting 15m CHoCH/BOS",
+                reason_code="NO_STRUCTURE_SHIFT",
                 details={**bias_meta, "sweep_price": sweep.pool.price},
             )
             self.last_signal = sig
@@ -688,6 +698,7 @@ class SmcStrategy(BaseStrategy):
                 htf_bias=htf_bias,
                 session=session_name,
                 reason=f"15m {shift.kind} confirmed, no unmitigated FVG/OB zone",
+                reason_code="NO_ZONE",
                 details={**bias_meta, "shift": shift.kind},
             )
             self.last_signal = sig
@@ -710,6 +721,7 @@ class SmcStrategy(BaseStrategy):
                 htf_bias=htf_bias,
                 session=session_name,
                 reason=f"15m {shift.kind} confirmed; awaiting retracement into FVG/OB ({len(zones)} zone(s))",
+                reason_code="AWAITING_RETRACEMENT",
                 details={**bias_meta, "shift": shift.kind, "zones_count": len(zones)},
             )
             self.last_signal = sig
@@ -728,7 +740,7 @@ class SmcStrategy(BaseStrategy):
             stop_buffer_atr=self.s_cfg.smc_stop_buffer_atr,
         )
         if sl_tp is None:
-            sig = SmcSignal(action="flat", score=0.0, htf_bias=htf_bias, session=session_name, reason="Invalid SL/TP geometry")
+            sig = SmcSignal(action="flat", score=0.0, htf_bias=htf_bias, session=session_name, reason="Invalid SL/TP geometry", reason_code="INVALID_GEOMETRY")
             self.last_signal = sig
             return sig
 
@@ -740,6 +752,7 @@ class SmcStrategy(BaseStrategy):
                 htf_bias=htf_bias,
                 session=session_name,
                 reason=f"RR {rr1:.2f} below minimum {self.r_cfg.min_rr_ratio:.1f}",
+                reason_code="RR_TOO_LOW",
             )
             self.last_signal = sig
             return sig
@@ -748,14 +761,14 @@ class SmcStrategy(BaseStrategy):
         if self.s_cfg.smc_allowed_setups:
             allowed_setups = {s.strip() for s in self.s_cfg.smc_allowed_setups.split(",") if s.strip()}
             if setup_type not in allowed_setups:
-                sig = SmcSignal(action="flat", score=0.0, htf_bias=htf_bias, session=session_name, reason=f"Setup {setup_type} filtered out")
+                sig = SmcSignal(action="flat", score=0.0, htf_bias=htf_bias, session=session_name, reason=f"Setup {setup_type} filtered out", reason_code="SETUP_FILTERED")
                 self.last_signal = sig
                 return sig
 
         if self.s_cfg.smc_allowed_sessions:
             allowed_sess = {s.strip().upper() for s in self.s_cfg.smc_allowed_sessions.split(",") if s.strip()}
             if session_name.upper() not in allowed_sess:
-                sig = SmcSignal(action="flat", score=0.0, htf_bias=htf_bias, session=session_name, reason=f"Session {session_name} filtered out")
+                sig = SmcSignal(action="flat", score=0.0, htf_bias=htf_bias, session=session_name, reason=f"Session {session_name} filtered out", reason_code="SESSION_FILTERED")
                 self.last_signal = sig
                 return sig
 
@@ -763,7 +776,7 @@ class SmcStrategy(BaseStrategy):
             dt_now = _to_utc_datetime(curr_ts)
             blocked_hours = {int(h.strip()) for h in self.s_cfg.smc_blocked_hours_utc.split(",") if h.strip().isdigit()}
             if dt_now is not None and dt_now.hour in blocked_hours:
-                sig = SmcSignal(action="flat", score=0.0, htf_bias=htf_bias, session=session_name, reason=f"UTC hour {dt_now.hour} blocked")
+                sig = SmcSignal(action="flat", score=0.0, htf_bias=htf_bias, session=session_name, reason=f"UTC hour {dt_now.hour} blocked", reason_code="HOUR_BLOCKED")
                 self.last_signal = sig
                 return sig
 

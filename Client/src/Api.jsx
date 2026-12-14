@@ -113,6 +113,23 @@ export const getSymbols = () => fetchJSON('/symbols')
 export const getSignals = (limit = 100) => fetchJSON(`/signals?limit=${limit}`)
 export const getSignalStats = () => fetchJSON('/signals/stats')
 export const getBucketStats = () => fetchJSON('/stats/buckets')
+export const getEvents = () => fetchJSON('/events')
+export const getScanLog = ({ from, to, reason, limit = 200 } = {}) => {
+  const qs = new URLSearchParams()
+  if (from !== undefined && from !== null) qs.set('from', String(from))
+  if (to !== undefined && to !== null) qs.set('to', String(to))
+  if (reason) qs.set('reason', String(reason))
+  if (limit) qs.set('limit', String(limit))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return fetchJSON(`/scan-log${suffix}`)
+}
+export const getScanLogSummary = ({ from, to } = {}) => {
+  const qs = new URLSearchParams()
+  if (from !== undefined && from !== null) qs.set('from', String(from))
+  if (to !== undefined && to !== null) qs.set('to', String(to))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return fetchJSON(`/scan-log/summary${suffix}`)
+}
 export const getLastDecision = () => fetchJSON('/debug/last-decision')
 export const scanSignals = () => postJSON('/signals/scan')
 export const testTelegram = (msg) =>
@@ -146,6 +163,9 @@ const api = {
   getSignals,
   getSignalStats,
   getBucketStats,
+  getEvents,
+  getScanLog,
+  getScanLogSummary,
   getLastDecision,
   scanSignals,
   testTelegram,

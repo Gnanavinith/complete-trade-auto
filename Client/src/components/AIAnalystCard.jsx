@@ -69,22 +69,19 @@ export default function AIAnalystCard({ onNotify }) {
     }
   }
 
-  const isBull = analysis?.bias?.includes('BULL')
-  const isBear = analysis?.bias?.includes('BEAR')
-  const biasTone = isBull ? 'long' : isBear ? 'short' : 'warn'
-
   return (
     <Card className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-[1.25rem] font-semibold text-[var(--text)]">
-              Gemini Market Intelligence
+              Gemini Risk &amp; Event Commentary
             </h2>
+            <Badge tone="warn">{analysis?.disclaimer || 'AI commentary - not a signal'}</Badge>
             <Badge tone="neutral">{analysis?.model || 'Advisory Only'}</Badge>
           </div>
           <p className="text-[0.75rem] text-[var(--text-muted)] mt-0.5">
-            Advisory regime commentary &amp; tactical context (never triggers orders)
+            AI commentary - not a signal · Describes regime, volatility, and macro event risks only (never forecasts or triggers signals)
           </p>
         </div>
 
@@ -128,33 +125,37 @@ export default function AIAnalystCard({ onNotify }) {
         <>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[0.75rem]">
             <div className="rounded-[8px] bg-[var(--surface-2)] p-3 border border-[var(--border)]">
-              <div className="text-[var(--text-muted)]">AI Stance</div>
-              <div className="mt-1.5 flex items-center gap-1.5">
-                <Badge tone={biasTone}>{analysis?.bias || 'PENDING'}</Badge>
-                <span className="font-mono text-[var(--text-muted)]">({analysis?.confidence || '—'})</span>
-              </div>
-            </div>
-
-            <div className="rounded-[8px] bg-[var(--surface-2)] p-3 border border-[var(--border)]">
               <div className="text-[var(--text-muted)]">Market Regime</div>
               <div className="font-mono font-semibold text-[0.875rem] mt-1.5 text-[var(--text)]">{analysis?.regime || '—'}</div>
             </div>
 
             <div className="rounded-[8px] bg-[var(--surface-2)] p-3 border border-[var(--border)]">
-              <div className="text-[var(--text-muted)]">Key Support</div>
-              <div className="font-mono font-semibold text-[0.875rem] text-[var(--long-text)] mt-1.5 tabular-nums">{analysis?.key_support || '—'}</div>
+              <div className="text-[var(--text-muted)]">Event Window</div>
+              <div className="font-mono font-semibold text-[0.875rem] mt-1.5 text-[var(--text)]">{analysis?.event_state || 'NONE'}</div>
             </div>
 
             <div className="rounded-[8px] bg-[var(--surface-2)] p-3 border border-[var(--border)]">
-              <div className="text-[var(--text-muted)]">Key Resistance</div>
-              <div className="font-mono font-semibold text-[0.875rem] text-[var(--short-text)] mt-1.5 tabular-nums">{analysis?.key_resistance || '—'}</div>
+              <div className="text-[var(--text-muted)]">Shock Guard</div>
+              <div className="mt-1.5">
+                <Badge tone={analysis?.shock_active ? 'short' : 'long'}>
+                  {analysis?.shock_active ? 'SHOCK ACTIVE' : 'NORMAL'}
+                </Badge>
+              </div>
+            </div>
+
+            <div className="rounded-[8px] bg-[var(--surface-2)] p-3 border border-[var(--border)]">
+              <div className="text-[0.75rem] text-[var(--text-muted)]">Upcoming Events (7d)</div>
+              <div className="font-mono font-semibold text-[0.875rem] mt-1.5 text-[var(--text)] tabular-nums">{analysis?.upcoming_events_count ?? 0}</div>
             </div>
           </div>
 
-          <div className="rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] p-3.5 space-y-1">
-            <div className="text-[0.75rem] font-medium text-[var(--text-muted)]">Executive Summary</div>
+          <div className="rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] p-3.5 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[0.75rem] font-medium text-[var(--text-muted)]">Event risk notes</span>
+              <span className="text-[0.6875rem] font-mono text-[var(--warn-text)]">AI commentary - not a signal</span>
+            </div>
             <div className="text-[0.875rem] leading-relaxed text-[var(--text)]">
-              {analysis?.summary || 'Click Refresh AI to evaluate current BTCUSD structure and risk stance.'}
+              {analysis?.event_risk_notes || analysis?.summary || 'Click Refresh AI to generate event and volatility commentary.'}
             </div>
           </div>
 

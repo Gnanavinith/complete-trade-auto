@@ -45,23 +45,25 @@ export default function StatCard({
   if (loading) return <StatCardSkeleton />
 
   return (
-    <Card padding="p-4" className="flex flex-col justify-between min-h-[116px]">
-      <div className="flex items-start justify-between gap-2">
-        <span className="text-[0.75rem] font-medium text-[var(--text-muted)] uppercase tracking-wider">
+    <Card padding="p-4" className="flex flex-col justify-between min-h-[116px] min-w-0">
+      <div className="flex items-center justify-between flex-wrap gap-2 min-w-0">
+        <span className="text-[0.75rem] font-medium text-[var(--text-muted)] uppercase tracking-wider truncate min-w-0">
           {label}
         </span>
-        {badge}
-        {action}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {badge}
+          {action}
+        </div>
       </div>
 
-      <div className={`mt-1.5 font-mono text-[1.25rem] sm:text-[1.5rem] font-semibold leading-tight tabular-nums ${toneClass}`}>
+      <div className={`mt-1.5 font-mono text-[1.25rem] sm:text-[1.5rem] font-semibold leading-tight tabular-nums truncate ${toneClass}`}>
         {value}
       </div>
 
       {sparkline !== null && <div className="mt-1.5">{sparkline}</div>}
 
       {sub && (
-        <div className="mt-1.5 text-[0.75rem] text-[var(--text-muted)] leading-snug">
+        <div className="mt-1.5 text-[0.75rem] text-[var(--text-muted)] leading-snug font-mono tabular-nums truncate" title={typeof sub === 'string' ? sub : undefined}>
           {sub}
         </div>
       )}

@@ -1,0 +1,1545 @@
+{
+  "schema_version": 1,
+  "events": [
+    {
+      "id": "fomc_2022_01_26",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2022-01-26 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Jan 2022 FOMC"
+    },
+    {
+      "id": "fomc_2022_03_16",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2022-03-16 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Mar 2022 FOMC (SEP)"
+    },
+    {
+      "id": "fomc_2022_05_04",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2022-05-04 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "May 2022 FOMC"
+    },
+    {
+      "id": "fomc_2022_06_15",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2022-06-15 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Jun 2022 FOMC (SEP)"
+    },
+    {
+      "id": "fomc_2022_07_27",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2022-07-27 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Jul 2022 FOMC"
+    },
+    {
+      "id": "fomc_2022_09_21",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2022-09-21 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Sep 2022 FOMC (SEP)"
+    },
+    {
+      "id": "fomc_2022_11_02",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2022-11-02 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Nov 2022 FOMC"
+    },
+    {
+      "id": "fomc_2022_12_14",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2022-12-14 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Dec 2022 FOMC (SEP)"
+    },
+    {
+      "id": "fomc_2023_02_01",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2023-02-01 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Jan/Feb 2023 FOMC"
+    },
+    {
+      "id": "fomc_2023_03_22",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2023-03-22 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Mar 2023 FOMC (SEP)"
+    },
+    {
+      "id": "fomc_2023_05_03",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2023-05-03 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "May 2023 FOMC"
+    },
+    {
+      "id": "fomc_2023_06_14",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2023-06-14 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Jun 2023 FOMC (SEP)"
+    },
+    {
+      "id": "fomc_2023_07_26",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2023-07-26 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Jul 2023 FOMC"
+    },
+    {
+      "id": "fomc_2023_09_20",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2023-09-20 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Sep 2023 FOMC (SEP)"
+    },
+    {
+      "id": "fomc_2023_11_01",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2023-11-01 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Oct/Nov 2023 FOMC"
+    },
+    {
+      "id": "fomc_2023_12_13",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2023-12-13 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Dec 2023 FOMC (SEP)"
+    },
+    {
+      "id": "fomc_2024_01_31",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2024-01-31 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Jan 2024 FOMC"
+    },
+    {
+      "id": "fomc_2024_03_20",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2024-03-20 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Mar 2024 FOMC (SEP)"
+    },
+    {
+      "id": "fomc_2024_05_01",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2024-05-01 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Apr/May 2024 FOMC"
+    },
+    {
+      "id": "fomc_2024_06_12",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2024-06-12 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Jun 2024 FOMC (SEP)"
+    },
+    {
+      "id": "fomc_2024_07_31",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2024-07-31 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Jul 2024 FOMC"
+    },
+    {
+      "id": "fomc_2024_09_18",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2024-09-18 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Sep 2024 FOMC (SEP)"
+    },
+    {
+      "id": "fomc_2024_11_07",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2024-11-07 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Nov 2024 FOMC"
+    },
+    {
+      "id": "fomc_2024_12_18",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2024-12-18 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Dec 2024 FOMC (SEP)"
+    },
+    {
+      "id": "fomc_2025_03_19",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2025-03-19 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20250319a.htm",
+      "notes": "Mar 2025 FOMC (SEP)"
+    },
+    {
+      "id": "fomc_2025_07_30",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2025-07-30 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20250730a.htm",
+      "notes": "Jul 2025 FOMC"
+    },
+    {
+      "id": "fomc_2025_09_17",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2025-09-17 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20250917a.htm",
+      "notes": "Sep 2025 FOMC (SEP)"
+    },
+    {
+      "id": "fomc_2025_10_29",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2025-10-29 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20251029a.htm",
+      "notes": "Oct 2025 FOMC"
+    },
+    {
+      "id": "fomc_2025_12_10",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2025-12-10 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20251210a.htm",
+      "notes": "Dec 2025 FOMC (SEP)"
+    },
+    {
+      "id": "fomc_2026_01_28",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2026-01-28 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Jan 2026 FOMC"
+    },
+    {
+      "id": "fomc_2026_03_18",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2026-03-18 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Mar 2026 FOMC (SEP)"
+    },
+    {
+      "id": "fomc_2026_04_29",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2026-04-29 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Apr 2026 FOMC"
+    },
+    {
+      "id": "fomc_2026_06_17",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2026-06-17 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Jun 2026 FOMC (SEP)"
+    },
+    {
+      "id": "fomc_2026_07_29",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2026-07-29 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Jul 2026 FOMC"
+    },
+    {
+      "id": "fomc_2026_09_16",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2026-09-16 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Sep 2026 FOMC (SEP)"
+    },
+    {
+      "id": "fomc_2026_10_28",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2026-10-28 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Oct 2026 FOMC"
+    },
+    {
+      "id": "fomc_2026_12_09",
+      "label": "FOMC Policy Statement",
+      "type": "FOMC",
+      "impact": "HIGH",
+      "local_time": "2026-12-09 14:00",
+      "timezone": "America/New_York",
+      "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "notes": "Dec 2026 FOMC (SEP)"
+    },
+    {
+      "id": "cpi_2022_01_12",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2022-01-12 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2022_02_10",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2022-02-10 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2022_03_10",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2022-03-10 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2022_04_12",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2022-04-12 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2022_05_11",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2022-05-11 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2022_06_10",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2022-06-10 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2022_07_13",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2022-07-13 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2022_08_10",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2022-08-10 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2022_09_13",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2022-09-13 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2022_10_13",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2022-10-13 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2022_11_10",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2022-11-10 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2022_12_13",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2022-12-13 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2023_01_12",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2023-01-12 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2023_02_14",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2023-02-14 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2023_03_14",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2023-03-14 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2023_04_12",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2023-04-12 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2023_05_10",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2023-05-10 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2023_06_13",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2023-06-13 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2023_07_12",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2023-07-12 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2023_08_10",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2023-08-10 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2023_09_13",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2023-09-13 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2023_10_12",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2023-10-12 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2023_11_14",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2023-11-14 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2023_12_12",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2023-12-12 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2024_01_11",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2024-01-11 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2024_02_13",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2024-02-13 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2024_03_12",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2024-03-12 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2024_04_10",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2024-04-10 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2024_05_15",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2024-05-15 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2024_06_12",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2024-06-12 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2024_07_11",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2024-07-11 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2024_08_14",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2024-08-14 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2024_09_11",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2024-09-11 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2024_10_10",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2024-10-10 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2024_11_13",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2024-11-13 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2024_12_11",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2024-12-11 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2025_01_15",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2025-01-15 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2025_02_12",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2025-02-12 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2025_03_12",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2025-03-12 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2025_04_10",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2025-04-10 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2025_05_13",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2025-05-13 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2025_06_11",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2025-06-11 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2025_07_15",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2025-07-15 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2025_08_12",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2025-08-12 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2025_09_11",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2025-09-11 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2025_10_24",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2025-10-24 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2025_12_18",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2025-12-18 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2026_01_13",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2026-01-13 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2026_02_13",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2026-02-13 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2026_03_11",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2026-03-11 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2026_05_12",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2026-05-12 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2026_06_10",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2026-06-10 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2026_07_14",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2026-07-14 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2026_08_12",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2026-08-12 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2026_09_11",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2026-09-11 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2026_10_14",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2026-10-14 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2026_11_10",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2026-11-10 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "cpi_2026_12_10",
+      "label": "US CPI Release",
+      "type": "CPI",
+      "impact": "HIGH",
+      "local_time": "2026-12-10 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/cpi.htm",
+      "notes": "Verified from official BLS CPI schedule/archive"
+    },
+    {
+      "id": "nfp_2022_01_07",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2022-01-07 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2022_02_04",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2022-02-04 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2022_03_04",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2022-03-04 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2022_04_01",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2022-04-01 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2022_05_06",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2022-05-06 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2022_06_03",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2022-06-03 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2022_07_08",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2022-07-08 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2022_08_05",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2022-08-05 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2022_09_02",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2022-09-02 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2022_10_07",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2022-10-07 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2022_11_04",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2022-11-04 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2022_12_02",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2022-12-02 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2023_01_06",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2023-01-06 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2023_02_03",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2023-02-03 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2023_03_10",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2023-03-10 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2023_04_07",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2023-04-07 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2023_05_05",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2023-05-05 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2023_06_02",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2023-06-02 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2023_07_07",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2023-07-07 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2023_08_04",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2023-08-04 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2023_09_01",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2023-09-01 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2023_10_06",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2023-10-06 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2023_11_03",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2023-11-03 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2023_12_08",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2023-12-08 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2024_01_05",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2024-01-05 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2024_02_02",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2024-02-02 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2024_03_08",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2024-03-08 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2024_04_05",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2024-04-05 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2024_05_03",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2024-05-03 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2024_06_07",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2024-06-07 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2024_07_05",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2024-07-05 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2024_08_02",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2024-08-02 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2024_09_06",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2024-09-06 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2024_10_04",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2024-10-04 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2024_11_01",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2024-11-01 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2024_12_06",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2024-12-06 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2025_01_10",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2025-01-10 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2025_02_07",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2025-02-07 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2025_03_07",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2025-03-07 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2025_04_04",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2025-04-04 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2025_05_02",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2025-05-02 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2025_06_06",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2025-06-06 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2025_07_03",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2025-07-03 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2025_08_01",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2025-08-01 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2025_09_05",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2025-09-05 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2025_11_20",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2025-11-20 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2025_12_16",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2025-12-16 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2026_01_09",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2026-01-09 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2026_02_11",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2026-02-11 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2026_03_06",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2026-03-06 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2026_04_03",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2026-04-03 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2026_05_08",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2026-05-08 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2026_06_05",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2026-06-05 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2026_07_02",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2026-07-02 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2026_08_07",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2026-08-07 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2026_09_04",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2026-09-04 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2026_10_02",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2026-10-02 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2026_11_06",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2026-11-06 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    },
+    {
+      "id": "nfp_2026_12_04",
+      "label": "US Employment Situation (NFP)",
+      "type": "NFP",
+      "impact": "HIGH",
+      "local_time": "2026-12-04 08:30",
+      "timezone": "America/New_York",
+      "source_url": "https://www.bls.gov/schedule/news_release/empsit.htm",
+      "notes": "Verified from official BLS Employment Situation schedule/archive"
+    }
+  ]
+}

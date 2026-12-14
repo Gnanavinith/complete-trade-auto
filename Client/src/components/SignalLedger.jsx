@@ -166,9 +166,9 @@ export default function SignalLedger({ signals = [], loading = false, onLoadMore
   return (
     <Card className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
-        <div>
+        <div className="min-w-0">
           <h2 className="text-[1.25rem] font-semibold text-[var(--text)]">Signal Ledger</h2>
-          <p className="text-[0.75rem] text-[var(--text-muted)]">
+          <p className="text-[0.75rem] text-[var(--text-muted)] truncate">
             Persisted history · Click any signal for full price levels &amp; metadata
           </p>
         </div>
@@ -176,7 +176,7 @@ export default function SignalLedger({ signals = [], loading = false, onLoadMore
           <button
             type="button"
             onClick={onLoadMore}
-            className="min-h-[44px] rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-[0.75rem] font-medium text-[var(--text)] cursor-pointer"
+            className="min-h-[40px] rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-[0.75rem] font-medium text-[var(--text)] shrink-0 cursor-pointer"
           >
             Load Older Signals
           </button>
@@ -308,9 +308,9 @@ export default function SignalLedger({ signals = [], loading = false, onLoadMore
                       <td className="p-3"><StatusPill status={s.status} /></td>
                       <td className="p-3 text-[var(--text-muted)] whitespace-nowrap">{fmtTimeUTC(s.created_iso || s.created_ts)}</td>
                       <td className={`p-3 font-semibold whitespace-nowrap ${dir.textClass}`}>{dir.label}</td>
-                      <td className="p-3 whitespace-nowrap">{s.setup_type || '—'} · {s.session || '—'}</td>
-                      <td className="p-3">{money(s.entry_price)}</td>
-                      <td className="p-3 text-[var(--short-text)]">{money(s.stop_loss)}</td>
+                      <td className="p-3 max-w-[200px] truncate" title={`${s.setup_type || '—'} · ${s.session || '—'}`}>{s.setup_type || '—'} · {s.session || '—'}</td>
+                      <td className="p-3 whitespace-nowrap">{money(s.entry_price)}</td>
+                      <td className="p-3 text-[var(--short-text)] whitespace-nowrap">{money(s.stop_loss)}</td>
                       <td className="p-3 text-[var(--long-text)] whitespace-nowrap">{money(s.tp1)} / {money(s.tp2)}</td>
                       <td className={`p-3 text-right font-semibold whitespace-nowrap ${
                         !hasR ? 'text-[var(--text-muted)]' : rNum >= 0 ? 'text-[var(--long-text)]' : 'text-[var(--short-text)]'

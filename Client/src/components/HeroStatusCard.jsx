@@ -119,6 +119,9 @@ export default function HeroStatusCard({
   bucketEstimate,
   feed,
   feedIsStale,
+  pauseState,
+  eventWindow,
+  shockState,
 }) {
   const state = deriveHeroState(activeSignal, latestSignal, cooldownRem, smcDiag, cfg, livePrice, nowSec, loading)
   const sig = state.signal
@@ -127,23 +130,27 @@ export default function HeroStatusCard({
   return (
     <Card className="space-y-4">
       <div className="space-y-3 border-b border-[var(--border)] pb-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1.5 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-3 min-w-0">
+          <div className="space-y-1.5 min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
               <span className="text-[0.75rem] font-medium uppercase tracking-wider text-[var(--text-muted)]">
                 Current status
               </span>
               <Badge tone="warn">MANUAL ONLY</Badge>
+              {pauseState?.paused && <Badge tone="warn" className="max-w-full truncate">{pauseState.label}</Badge>}
+              {eventWindow?.in_window && <Badge tone={eventWindow.action === 'BLOCK' ? 'short' : 'warn'}>EVENT WINDOW ({eventWindow.action})</Badge>}
+              {shockState?.active && <Badge tone="short">VOLATILITY SHOCK</Badge>}
               {feedIsStale && <Badge tone="warn">STALE FEED</Badge>}
               {feed?.rest_fallback_active && <Badge tone="warn">REST FALLBACK</Badge>}
-              {sig ? <StatusPill status={sig.status} /> : <Badge tone="muted">Scanning</Badge>}
+              {sig?.size_note && <Badge tone="warn">{sig.size_note}</Badge>}
+              {sig ? <StatusPill status={sig.status} /> : <Badge tone="muted">{pauseState?.paused ? pauseState.label : 'Scanning'}</Badge>}
             </div>
             <h1 className="text-[1.75rem] sm:text-[2.5rem] font-semibold leading-[1.15] text-[var(--text)]">
               {state.headline}
             </h1>
           </div>
 
-          <div className="flex flex-col items-start sm:items-end gap-1.5 shrink-0 min-w-[130px]">
+          <div className="flex flex-col items-start sm:items-end gap-1.5 shrink-0 min-w-0">
             {dir ? (
               <Badge tone={dir.tone} className="text-[0.875rem] px-3 py-1 font-mono">
                 {dir.label}
@@ -153,7 +160,7 @@ export default function HeroStatusCard({
                 FLAT / STANDBY
               </Badge>
             )}
-            <span className="text-[0.75rem] font-mono text-[var(--text-muted)] whitespace-nowrap">
+            <span className="text-[0.75rem] font-mono text-[var(--text-muted)] whitespace-nowrap max-w-full truncate">
               {sig ? `${sig.setup_type || 'SMC'} · ${sig.session || 'UTC'} · ${sig.timeframe || '15m'}` : '15m · 1H/4H SMC'}
             </span>
           </div>
