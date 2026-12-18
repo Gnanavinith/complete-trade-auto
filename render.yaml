@@ -8,6 +8,8 @@ services:
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     envVars:
+      - key: CORS_ALLOW_ALL
+        value: "true"
       - key: EXECUTION_ENABLED
         value: "false"
       - key: SHOW_DELTA_BALANCE

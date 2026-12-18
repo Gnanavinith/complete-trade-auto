@@ -217,6 +217,8 @@ class AppConfig:
     scan_log: ScanLogConfig = field(default_factory=ScanLogConfig)
     manual_pause: bool = _b("MANUAL_PAUSE", False)
     api_port: int = int(_env_first("PYTHON_ENGINE_PORT", "PORT", default="8000"))
+    cors_origins: str = os.getenv("CORS_ORIGINS", "").strip()
+    cors_allow_all: bool = _b("CORS_ALLOW_ALL", True)
     execution_enabled: bool = _b("EXECUTION_ENABLED", False)  # Hard-block all orders in Phase 1
     show_delta_balance: bool = _b("SHOW_DELTA_BALANCE", False)  # Set true only on Indian IP
     manual_amount: float = _f("MANUAL_AMOUNT", _f("REFERENCE_BALANCE_INR", 1000.0))

@@ -267,20 +267,33 @@ async def lifespan(app: FastAPI):
     await close_mongo()
 
 
+_default_cors_origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:5174",
+    "http://127.0.0.1:5174",
+    "http://localhost:3000",
+    "https://complete-trade-auto-8hhe.onrender.com",
+    "https://complete-trade-auto.onrender.com",
+    "https://cerulean-pastelito-d34ce8.netlify.app",
+]
+_extra_cors_origins = [
+    o.strip().rstrip("/")
+    for o in config.cors_origins.split(",")
+    if o.strip() and o.strip() != "*"
+]
+_allowed_cors_origins = list(dict.fromkeys([*_default_cors_origins, *_extra_cors_origins]))
+_cors_origin_regex = (
+    r"^https?://.*$"
+    if config.cors_allow_all
+    else r"https://.*\.netlify\.app|https://.*\.onrender\.com"
+)
+
 app = FastAPI(title="Complete Trade Auto — Phase 1 Signal-Only SMC Engine", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:5174",
-        "http://127.0.0.1:5174",
-        "http://localhost:3000",
-        "https://complete-trade-auto.onrender.com",
-        "https://cerulean-pastelito-d34ce8.netlify.app",
-        "*",
-    ],
-    allow_origin_regex=r"https://.*\.netlify\.app|https://.*\.onrender\.com",
+    allow_origins=_allowed_cors_origins,
+    allow_origin_regex=_cors_origin_regex,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
