@@ -322,7 +322,7 @@ class Backtester:
                     active_signal["gross_r"] = 0.0
                     active_signal["realized_r"] = 0.0
                     all_signals.append(dict(active_signal))
-                    cooldown_until_ts = bar_close_ts + max(1, int(self.s_cfg.signal_cooldown_bars)) * bar_secs
+                    cooldown_until_ts = bar_close_ts + max(0, int(self.s_cfg.signal_cooldown_bars)) * bar_secs
                     filter_stats["PENDING_CANCELLED_EVENT_WINDOW"] += 1
                     active_signal = None
                     _log_bar(t_i, regime.value, "NEUTRAL", sess_now, float(closes[i]), atr_i, "PAUSED", ["EVENT_BLOCK"])
@@ -354,7 +354,7 @@ class Backtester:
                 continue
 
             # 2. Enforce post-signal cooldown
-            if t_i < cooldown_until_ts:
+            if self.s_cfg.signal_cooldown_bars > 0 and t_i < cooldown_until_ts:
                 flat_reasons["Cooldown active"] += 1
                 _log_bar(t_i, regime.value, "NEUTRAL", sess_now, float(closes[i]), atr_i, "SCANNED", ["COOLDOWN"])
                 continue
@@ -1006,7 +1006,7 @@ def run_placebo_permutation(
     tfee = risk_cfg.taker_fee_pct if taker_fee_pct is None else taker_fee_pct
     mfee = risk_cfg.maker_fee_pct if maker_fee_pct is None else maker_fee_pct
     slip = risk_cfg.slippage_pct if slippage_pct is None else slippage_pct
-    cooldown = max(1, strategy_cfg.signal_cooldown_bars)
+    cooldown = max(0, strategy_cfg.signal_cooldown_bars)
     tp1_frac = risk_cfg.tp1_fraction
     entry_mode = strategy_cfg.entry_order_type
 

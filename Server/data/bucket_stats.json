@@ -1,13 +1,13 @@
 {
   "meta": {
-    "updated_at": "2026-12-21T10:13:45.002566+00:00",
+    "updated_at": "2026-12-21T10:33:57.457891+00:00",
     "prior_alpha": 2.0,
     "prior_beta": 3.0,
     "shrinkage_strength": 10.0,
     "payoff_shrinkage_strength": 5.0,
     "min_bucket_n": 30,
     "be_tolerance_r": 0.02,
-    "processed_count": 253
+    "processed_count": 255
   },
   "processed_ids": [
     "sig_1763901000_LONG",
@@ -262,7 +262,9 @@
     "sig_1785247200_SHORT",
     "sig_1785312900_LONG",
     "sig_1785320100_LONG",
-    "sig_1797848019_SHORT"
+    "sig_1797848019_SHORT",
+    "sig_1797849000_SHORT",
+    "sig_1797849233_SHORT"
   ],
   "raw_counts": {
     "global": {
@@ -272,7 +274,7 @@
       "wins": 52,
       "losses": 98,
       "be": 0,
-      "expired": 103,
+      "expired": 105,
       "sum_win_r": 83.9087,
       "sum_loss_r": 137.19000000000005,
       "sum_net_r": -53.28129999999999
@@ -368,7 +370,7 @@
       "wins": 19,
       "losses": 55,
       "be": 0,
-      "expired": 50,
+      "expired": 52,
       "sum_win_r": 32.3146,
       "sum_loss_r": 79.58879999999999,
       "sum_net_r": -47.27420000000001
@@ -380,7 +382,7 @@
       "wins": 30,
       "losses": 52,
       "be": 0,
-      "expired": 48,
+      "expired": 50,
       "sum_win_r": 48.01869999999998,
       "sum_loss_r": 72.4436,
       "sum_net_r": -24.424899999999994
@@ -452,7 +454,7 @@
       "wins": 1,
       "losses": 2,
       "be": 0,
-      "expired": 1,
+      "expired": 3,
       "sum_win_r": 0.4213,
       "sum_loss_r": 2.8582,
       "sum_net_r": -2.4369
@@ -464,7 +466,7 @@
       "wins": 20,
       "losses": 40,
       "be": 0,
-      "expired": 57,
+      "expired": 59,
       "sum_win_r": 36.8825,
       "sum_loss_r": 53.06919999999998,
       "sum_net_r": -16.1867
@@ -488,7 +490,7 @@
       "wins": 0,
       "losses": 1,
       "be": 0,
-      "expired": 1,
+      "expired": 3,
       "sum_win_r": 0.0,
       "sum_loss_r": 1.3657,
       "sum_net_r": -1.3657
@@ -920,7 +922,7 @@
       "wins": 0,
       "losses": 0,
       "be": 0,
-      "expired": 1,
+      "expired": 3,
       "sum_win_r": 0.0,
       "sum_loss_r": 0.0,
       "sum_net_r": 0.0
@@ -936,7 +938,7 @@
       "wins": 52,
       "losses": 98,
       "be": 0,
-      "expired": 103,
+      "expired": 105,
       "raw_win_rate": 0.3467,
       "p_win": 0.3484,
       "p_low": 0.2867,
@@ -964,7 +966,7 @@
       "wins": 30,
       "losses": 52,
       "be": 0,
-      "expired": 48,
+      "expired": 50,
       "raw_win_rate": 0.3659,
       "p_win": 0.364,
       "p_low": 0.2836,
@@ -1076,7 +1078,7 @@
       "wins": 20,
       "losses": 40,
       "be": 0,
-      "expired": 57,
+      "expired": 59,
       "raw_win_rate": 0.3333,
       "p_win": 0.3355,
       "p_low": 0.246,
@@ -1104,7 +1106,7 @@
       "wins": 19,
       "losses": 55,
       "be": 0,
-      "expired": 50,
+      "expired": 52,
       "raw_win_rate": 0.2568,
       "p_win": 0.2677,
       "p_low": 0.1919,
@@ -1300,7 +1302,7 @@
       "wins": 1,
       "losses": 2,
       "be": 0,
-      "expired": 1,
+      "expired": 3,
       "raw_win_rate": 0.3333,
       "p_win": 0.3449,
       "p_low": 0.1502,
@@ -1832,7 +1834,7 @@
       "wins": 0,
       "losses": 1,
       "be": 0,
-      "expired": 1,
+      "expired": 3,
       "raw_win_rate": 0.0,
       "p_win": 0.3135,
       "p_low": 0.1141,
@@ -2308,7 +2310,7 @@
       "wins": 0,
       "losses": 0,
       "be": 0,
-      "expired": 1,
+      "expired": 3,
       "raw_win_rate": 0.0,
       "p_win": 0.3449,
       "p_low": 0.1281,

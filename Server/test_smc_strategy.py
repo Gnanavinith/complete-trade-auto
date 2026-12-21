@@ -247,9 +247,10 @@ def test_signal_lifecycle_and_stats():
         assert stats["win_rate_pct"] == 100.0
         assert stats["average_rr"] >= 2.0
 
-        # 5. Cooldown active immediately after signal resolves
+        # 5. No cooldown after signal resolves in Phase 1 (default signal_cooldown_bars=0)
         r6 = engine.run_cycle()
-        assert r6["action"] == "cooldown"
+        assert r6["action"] != "cooldown"
+        assert engine.last_cooldown_until_ts <= r5["timestamp"]
 
 
 def test_api_phase1_routes():

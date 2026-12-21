@@ -68,7 +68,7 @@ class RiskConfig:
     max_leverage: int = _i("MAX_LEVERAGE", 10)
     daily_loss_cap_pct: float = _f("DAILY_LOSS_CAP_PCT", 3.0) / 100
     max_drawdown_pct: float = _f("MAX_DRAWDOWN_PCT", 10.0) / 100
-    cooldown_bars: int = _i("COOLDOWN_BARS", 4)
+    cooldown_bars: int = _i("COOLDOWN_BARS", 0)
     max_slippage_pct: float = _f("MAX_SLIPPAGE_PCT", 0.2) / 100
     min_rr_ratio: float = _f("MIN_RR_RATIO", 2.0)  # Minimum 1:2 risk-reward
     preferred_rr_ratio: float = _f("PREFERRED_RR_RATIO", 3.0)  # Preferred 1:3 risk-reward
@@ -109,7 +109,7 @@ class StrategyConfig:
     smc_allowed_sessions: str = os.getenv("SMC_ALLOWED_SESSIONS", "")
     smc_allowed_regimes: str = os.getenv("SMC_ALLOWED_REGIMES", "")
     smc_blocked_hours_utc: str = os.getenv("SMC_BLOCKED_HOURS_UTC", "")
-    signal_cooldown_bars: int = _i("SIGNAL_COOLDOWN_BARS", 4)  # 4 x 15m = 1 hour cooldown after closed signal
+    signal_cooldown_bars: int = _i("SIGNAL_COOLDOWN_BARS", 0)  # 0 = Phase 1 post-signal cooldown disabled
     signal_expiry_bars: int = _i("SIGNAL_EXPIRY_BARS", 48)  # 48 x 15m = 12 hours max pending entry age
     min_distance_to_zone_atr: float = _f("MIN_DISTANCE_TO_ZONE_ATR", 0.25)  # Min distance from entry on approach side
     chase_protection_enabled: bool = _b("CHASE_PROTECTION_ENABLED", False)  # Optional chase protection

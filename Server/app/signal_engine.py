@@ -297,7 +297,7 @@ def advance_signal_lifecycle(
     bar_low: float,
     bar_close: float,
     now_ts: int,
-    cooldown_bars: int = 4,
+    cooldown_bars: int = 0,
     expiry_bars: int = 48,
     tp1_fraction: float = 0.5,
     taker_fee_pct: float = 0.0,
@@ -339,7 +339,7 @@ def advance_signal_lifecycle(
     zone = active.get("entry_zone") or [entry_price, entry_price]
     zone_bottom, zone_top = float(zone[0]), float(zone[1])
     step_secs = max(60, int(bar_secs))
-    cooldown_secs = max(1, cooldown_bars) * step_secs
+    cooldown_secs = max(0, int(cooldown_bars)) * step_secs
     max_pending_secs = max(1, expiry_bars) * step_secs
 
     is_limit_mode = entry_order_type.lower() == "limit"
@@ -751,7 +751,7 @@ class SignalOnlyEngine:
         ev_id = str(ev_primary.get("id") or "EVENT_WINDOW")
         ev_label = str(ev_primary.get("label") or "High-impact macro event")
         step_secs = 3600 if self.cfg.strategy.timeframe == "1h" else 900
-        cooldown_secs = max(1, int(self.cfg.strategy.signal_cooldown_bars)) * step_secs
+        cooldown_secs = max(0, int(self.cfg.strategy.signal_cooldown_bars)) * step_secs
 
         if active_sig.get("status") == "PENDING_ENTRY":
             active_sig["status"] = "CANCELLED"
@@ -1077,7 +1077,7 @@ class SignalOnlyEngine:
             }
             return result
 
-        if ts_now < self.last_cooldown_until_ts:
+        if self.cfg.strategy.signal_cooldown_bars > 0 and ts_now < self.last_cooldown_until_ts:
             rem = self.last_cooldown_until_ts - ts_now
             result["action"] = "cooldown"
             result["reason"] = f"Cooldown active ({rem}s remaining)"
@@ -1312,7 +1312,7 @@ class SignalOnlyEngine:
                 self.last_diagnostic = result["diagnostic"]
                 return result
 
-            if now_ts < self.last_cooldown_until_ts:
+            if self.cfg.strategy.signal_cooldown_bars > 0 and now_ts < self.last_cooldown_until_ts:
                 rem = self.last_cooldown_until_ts - now_ts
                 result["action"] = "cooldown"
                 result["reason"] = f"Cooldown active ({rem}s remaining)"

@@ -38,6 +38,10 @@ services:
         value: btc_telegram_subscribers
       - key: SIGNAL_TIMEFRAME
         value: 15m
+      - key: SIGNAL_COOLDOWN_BARS
+        value: "0"
+      - key: COOLDOWN_BARS
+        value: "0"
       - key: GEMINI_MODEL
         value: gemini-3.1-flash-lite
       - key: MONGODB_URI
