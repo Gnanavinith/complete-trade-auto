@@ -21,7 +21,7 @@ import WhyNoSignalPanel from './components/WhyNoSignalPanel.jsx'
 import StatCard, { MiniSparkline } from './components/ui/StatCard.jsx'
 import Toast from './components/ui/Toast.jsx'
 import { PanelSkeleton } from './components/ui/Skeleton.jsx'
-import { fmtDuration, fmtPct, fmtR, money } from './utils/formatters.js'
+import { fmtPct, fmtR, money } from './utils/formatters.js'
 
 const PerformanceCharts = lazy(() => import('./components/PerformanceCharts.jsx'))
 const TradingViewChart = lazy(() => import('./components/TradingViewChart.jsx'))
@@ -359,29 +359,10 @@ export default function App() {
   const pauseState = status?.pause_state || null
   const eventsState = status?.events || null
   const shockState = status?.shock || null
-  const eventWindowActive = Boolean(eventsState?.active_window?.in_window)
-  const shockActive = Boolean(shockState?.active)
-
-  const connLabel = pauseState?.paused
-    ? pauseState.label
-    : feedIsStale
-    ? `STALE FEED${feedAgeSec !== null ? ` (${fmtDuration(feedAgeSec)})` : ''}`
-    : feed?.rest_fallback_active
-    ? `REST Fallback${feedAgeSec !== null ? ` · ${Math.round(feedAgeSec)}s` : ''}`
-    : wsState === 'live'
-    ? `Live${feedAgeSec !== null ? ` · ${Math.round(feedAgeSec)}s` : ''}`
-    : wsState === 'paused'
-    ? 'Paused: Tab Hidden'
-    : 'Reconnecting'
-  const connLatency = wsState === 'live' && !pauseState?.paused && !feedIsStale && !feed?.rest_fallback_active && latP95Ms !== null && latP95Ms !== undefined
-    ? `p95 ${Math.round(latP95Ms)}ms`
-    : null
-  const connTooltip = [
-    connLabel,
-    latAvgMs !== null && latAvgMs !== undefined ? `avg ${Math.round(latAvgMs)}ms` : null,
-    latP95Ms !== null && latP95Ms !== undefined ? `p95 ${Math.round(latP95Ms)}ms` : null,
-  ].filter(Boolean).join(' · ')
-  const connTone = pauseState?.paused || feedIsStale || feed?.rest_fallback_active ? 'warn' : wsState === 'live' ? 'long' : 'info'
+  const eventWindow = eventsState?.active_window || null
+  const instanceInfo = status?.instance || null
+  const stateSource = status?.state_source || null
+  const isTestMode = Boolean(status?.is_test || (cfg?.delta?.env && cfg.delta.env !== 'production'))
 
   const resolvedCount = Number(stats.resolved_trades ?? (Number(stats.wins ?? 0) + Number(stats.losses ?? 0)))
   const lowSampleWinRate = resolvedCount < 30
@@ -399,20 +380,26 @@ export default function App() {
   }, [priceHistory, btcPrice])
 
   return (
-    <div className="min-h-[100dvh] bg-[var(--bg)] text-[var(--text)] pb-10">
+    <div className="min-h-[100dvh] bg-[var(--bg)] text-[var(--text)] pb-24 min-[901px]:pb-10">
       <Navbar
         tabs={TABS}
         activeTab={activeTab}
         onTab={handleTabChange}
         counts={{ signals: signals.length }}
+        priceValue={btcPrice}
         priceText={btcPrice > 0 ? money(btcPrice) : '—'}
-        signalText={activeSignal ? activeSignal.status : (pauseState?.paused ? pauseState.label : 'Scanning')}
-        connTone={connTone}
-        connLabel={connLabel}
-        connLatency={connLatency}
-        connTooltip={connTooltip}
-        eventWindowActive={eventWindowActive}
-        shockActive={shockActive}
+        wsState={wsState}
+        feed={feed}
+        feedIsStale={feedIsStale}
+        feedAgeSec={feedAgeSec}
+        latAvgMs={latAvgMs}
+        latP95Ms={latP95Ms}
+        pauseState={pauseState}
+        eventWindow={eventWindow}
+        shockState={shockState}
+        testMode={isTestMode}
+        instanceInfo={instanceInfo}
+        stateSource={stateSource}
         onScan={scanNow}
         scanning={scanning}
         onTestTelegram={sendTestTelegram}
@@ -449,6 +436,8 @@ export default function App() {
               pauseState={pauseState}
               eventWindow={eventsState?.active_window}
               shockState={shockState}
+              instanceInfo={instanceInfo}
+              stateSource={stateSource}
             />
 
             {/* Responsive auto-fit KPI strip */}

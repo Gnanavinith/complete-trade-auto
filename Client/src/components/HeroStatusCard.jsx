@@ -2,7 +2,7 @@ import Badge from './ui/Badge.jsx'
 import Card from './ui/Card.jsx'
 import Gauge from './ui/Gauge.jsx'
 import StatusPill from './ui/StatusPill.jsx'
-import { directionMeta, fmtDuration, fmtPct, fmtR, money } from '../utils/formatters.js'
+import { directionMeta, fmtDuration, fmtPct, fmtR, fmtTimeUTC, money } from '../utils/formatters.js'
 
 function deriveHeroState(activeSignal, latestSignal, cooldownRem, smcDiag, cfg, livePrice, nowSec, loading) {
   const expiryBars = Number(cfg?.smc?.expiry_bars ?? 48)
@@ -122,6 +122,8 @@ export default function HeroStatusCard({
   pauseState,
   eventWindow,
   shockState,
+  instanceInfo = null,
+  stateSource = null,
 }) {
   const state = deriveHeroState(activeSignal, latestSignal, cooldownRem, smcDiag, cfg, livePrice, nowSec, loading)
   const sig = state.signal
@@ -137,7 +139,14 @@ export default function HeroStatusCard({
                 Current status
               </span>
               <Badge tone="warn">MANUAL ONLY</Badge>
-              {pauseState?.paused && <Badge tone="warn" className="max-w-full truncate">{pauseState.label}</Badge>}
+              {instanceInfo?.effective_role === 'standby' && <Badge tone="info">STANDBY</Badge>}
+              {pauseState?.paused && (
+                <Badge tone="warn" className="max-w-full truncate">
+                  {pauseState.label}
+                  {pauseState.by ? ` · ${pauseState.by}` : ''}
+                  {pauseState.at ? ` (${fmtTimeUTC(pauseState.at)} UTC)` : ''}
+                </Badge>
+              )}
               {eventWindow?.in_window && <Badge tone={eventWindow.action === 'BLOCK' ? 'short' : 'warn'}>EVENT WINDOW ({eventWindow.action})</Badge>}
               {shockState?.active && <Badge tone="short">VOLATILITY SHOCK</Badge>}
               {feedIsStale && <Badge tone="warn">STALE FEED</Badge>}
@@ -163,6 +172,14 @@ export default function HeroStatusCard({
             <span className="text-[0.75rem] font-mono text-[var(--text-muted)] whitespace-nowrap max-w-full truncate">
               {sig ? `${sig.setup_type || 'SMC'} · ${sig.session || 'UTC'} · ${sig.timeframe || '15m'}` : '15m · 1H/4H SMC'}
             </span>
+            {(instanceInfo?.name || stateSource) && (
+              <span className="text-[0.6875rem] font-mono text-[var(--text-muted)] whitespace-nowrap max-w-full truncate">
+                {[
+                  instanceInfo?.name ? `${instanceInfo.name} (${instanceInfo.effective_role || 'primary'})` : null,
+                  stateSource ? `state source: ${stateSource}` : null,
+                ].filter(Boolean).join(' · ')}
+              </span>
+            )}
           </div>
         </div>
 

@@ -45,9 +45,14 @@ class TelegramNotifier:
         self._lock = threading.Lock()
         self._last_sent_at = 0.0
         self._detected_chat_id: str = ""
+        self._writer_check: Optional[Any] = None
         self._subscribers_path = Path(subscribers_file or config.telegram.subscribers_file)
         self._subscribers: List[str] = []
         self._load_subscribers()
+
+    def set_writer_check(self, check_fn: Any) -> None:
+        """Attach single-writer lock predicate so standby instances never send alerts."""
+        self._writer_check = check_fn
 
     @property
     def bot_token(self) -> str:
@@ -190,8 +195,23 @@ class TelegramNotifier:
     def send_message(self, text: str, timeout: float = 10.0) -> Tuple[bool, str]:
         """
         Broadcast a message to all configured & subscribed Telegram chats.
-        Rate-limited and fail-safe per recipient.
+        Rate-limited and fail-safe per recipient. Suppressed on standby instances
+        or when ENGINE_ROLE=dev unless DEV_TELEGRAM_ENABLED=true.
         """
+        if config.is_dev and not config.dev_telegram_enabled:
+            msg = "Suppressed in dev mode (DEV_TELEGRAM_ENABLED=false)."
+            log.debug(msg)
+            return False, msg
+
+        if self._writer_check is not None:
+            try:
+                if not self._writer_check():
+                    msg = "Suppressed in STANDBY mode (instance does not hold writer lock)."
+                    log.debug(msg)
+                    return False, msg
+            except Exception:
+                pass
+
         if not self.bot_token:
             msg = "TELEGRAM_BOT_TOKEN is not set in Environment (.env / Render Environment)."
             log.debug(msg)

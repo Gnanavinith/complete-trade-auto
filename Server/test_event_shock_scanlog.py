@@ -323,8 +323,117 @@ def test_live_backtest_parity_and_ai_isolation():
     assert "event_risk_notes" in commentary and len(commentary["event_risk_notes"]) > 10
 
 
+def test_oi_history_5s_sampling_2h_retention():
+    from app.price_feed import PriceFeed
+
+    feed = PriceFeed(AppConfig(), client=None, symbol="BTCUSD")
+    t0 = 1798000000.0
+    # Simulate 2 hours of 1-Hz OI ticks (7201 updates); 5s sampling keeps <= 1441 (< 2000)
+    for sec in range(0, 7201):
+        oi_val = 100000.0 if sec < 3600 else 106000.0  # +6% jump at t=3600
+        with feed._lock:
+            feed._record_oi_locked(oi_val, t0 + sec)
+
+    assert len(feed._oi_history) <= 1450
+    assert len(feed._oi_history) < 2000
+    # At t0 + 7200, 1h baseline at t0 + 3600 is 106000 -> ~0% change;
+    # at t0 + 4000, baseline at t0 + 400 is 100000 -> +6.0% change!
+    chg_at_4000 = feed.get_oi_change_1h_pct(now_ts=t0 + 4000.0, window_sec=3600)
+    assert chg_at_4000 is not None
+    assert abs(chg_at_4000 - 6.0) < 0.05
+
+
+def test_oi_shock_no_repeated_extension_and_independent_retrigger():
+    df = _make_bullish_15m_smc_df(retrace_touched=False).copy()
+    guard = VolatilityShockGuard(ShockConfig())
+    t0 = 1798000000
+
+    # 1. OI changes by 3% -> No shock
+    s_small = guard.evaluate(df, bar_ts=t0, oi_change_1h_pct=3.0, open_interest=103000.0)
+    assert s_small.active is False
+
+    # 2. OI changes by 6% -> One shock detected (cooldown = t0 + 8 * 900 = t0 + 7200)
+    s_first = guard.evaluate(df, bar_ts=t0 + 900, oi_change_1h_pct=6.0, open_interest=106000.0)
+    assert s_first.active is True and s_first.newly_triggered is True
+    expected_cd = (t0 + 900) + 8 * 900
+    assert s_first.cooldown_until_ts == expected_cd
+
+    # 3. Same 6% movement remains visible across +15m, +30m, +45m -> NO cooldown extension!
+    for step in (2, 3, 4):
+        s_roll = guard.evaluate(df, bar_ts=t0 + step * 900, oi_change_1h_pct=6.0, open_interest=106000.0)
+        assert s_roll.active is True
+        assert s_roll.newly_triggered is False
+        assert s_roll.cooldown_until_ts == expected_cd
+
+    # 4a. New independent 6% OI shock within same hour (OI jumps +6% above 106,000 -> 112,500) -> New cooldown!
+    s_second_jump = guard.evaluate(df, bar_ts=t0 + 5 * 900, oi_change_1h_pct=12.5, open_interest=112500.0)
+    assert s_second_jump.active is True
+    assert s_second_jump.cooldown_until_ts == (t0 + 5 * 900) + 8 * 900
+
+    # 4b. After rolling window clears (>= 3600s later), a new 6% shock after settling -> New cooldown!
+    t_later = t0 + 5 * 900 + 8 * 900
+    assert guard.evaluate(df, bar_ts=t_later, oi_change_1h_pct=1.0, open_interest=113000.0).active is False
+    s_new = guard.evaluate(df, bar_ts=t_later + 900, oi_change_1h_pct=6.2, open_interest=120000.0)
+    assert s_new.active is True and s_new.newly_triggered is True
+    assert s_new.cooldown_until_ts == (t_later + 900) + 8 * 900
+
+
+def test_limit_order_plan_tp1_already_passed_validation():
+    from app.signal_engine import evaluate_limit_order_plan
+    from app.strategies.smc import SmcSignal
+
+    # SHORT with TP1 already passed (Dec 21 bug values: live=45118, entry=45811.25, tp1=45666.32)
+    short_dead = SmcSignal(
+        action="short",
+        score=0.8,
+        htf_bias="BEARISH",
+        entry_price=45811.25,
+        stop_loss=45883.71,
+        take_profit=45666.32,
+        tp2=45593.86,
+        rr_ratio=2.0,
+        rr_tp2=3.0,
+        entry_zone=[45765.5, 45857.0],
+        entry_touched=False,
+        setup_type="FVG",
+        session="LONDON",
+    )
+    ok_s_dead, reason_s_dead = evaluate_limit_order_plan(short_dead, live_price=45118.0, bid=45117.5, ask=45118.5, atr_val=150.0)
+    assert ok_s_dead is False and reason_s_dead == "SKIPPED_TP1_ALREADY_PASSED"
+
+    # Valid SHORT setup: price on approach side (below entry by > 0.25*ATR) AND above TP1
+    ok_s_valid, reason_s_valid = evaluate_limit_order_plan(short_dead, live_price=45710.0, bid=45709.5, ask=45710.5, atr_val=150.0)
+    assert ok_s_valid is True and reason_s_valid == "OK"
+
+    # LONG with TP1 already passed
+    long_dead = SmcSignal(
+        action="long",
+        score=0.8,
+        htf_bias="BULLISH",
+        entry_price=45000.0,
+        stop_loss=44900.0,
+        take_profit=45200.0,
+        tp2=45300.0,
+        rr_ratio=2.0,
+        rr_tp2=3.0,
+        entry_zone=[44950.0, 45050.0],
+        entry_touched=False,
+        setup_type="OB",
+        session="NEW_YORK",
+    )
+    ok_l_dead, reason_l_dead = evaluate_limit_order_plan(long_dead, live_price=45250.0, bid=45249.5, ask=45250.5, atr_val=100.0)
+    assert ok_l_dead is False and reason_l_dead == "SKIPPED_TP1_ALREADY_PASSED"
+
+    # Valid LONG setup: price above entry/zone by > 0.25*ATR AND below TP1
+    ok_l_valid, reason_l_valid = evaluate_limit_order_plan(long_dead, live_price=45100.0, bid=45099.5, ask=45100.5, atr_val=100.0)
+    assert ok_l_valid is True and reason_l_valid == "OK"
+
+
 if __name__ == "__main__":
     test_event_block_reduce_warn_pending_cancel_active_advisory_and_reminders()
     test_volatility_shock_guard_triggers_and_cooldown()
+    test_oi_history_5s_sampling_2h_retention()
+    test_oi_shock_no_repeated_extension_and_independent_retrigger()
+    test_limit_order_plan_tp1_already_passed_validation()
     test_live_backtest_parity_and_ai_isolation()
     print("✅ ALL EVENT / SHOCK / SCAN-LOG / PARITY TESTS PASSED!")

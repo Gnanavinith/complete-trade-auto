@@ -49,14 +49,40 @@ class VolatilityShockGuard:
     def __init__(self, cfg: Optional[ShockConfig] = None):
         self.cfg = cfg or app_config.shock
         self.cooldown_until_ts: int = 0
+        self.triggered_at_bar: Optional[int] = None
         self.last_triggers: List[str] = []
         self.last_fields_in_use: List[str] = []
         self._logged_fields_signature: Optional[tuple[str, ...]] = None
+        self._oi_shock_latched: bool = False
+        self._oi_shock_bar_ts: Optional[int] = None
+        self._oi_shock_ref_oi: Optional[float] = None
 
     def reset(self) -> None:
         self.cooldown_until_ts = 0
+        self.triggered_at_bar = None
         self.last_triggers = []
         self.last_fields_in_use = []
+        self._oi_shock_latched = False
+        self._oi_shock_bar_ts = None
+        self._oi_shock_ref_oi = None
+
+    def hydrate_from_state(self, shock_doc: Optional[Dict[str, Any]], now_ts: Optional[int] = None) -> None:
+        if not isinstance(shock_doc, dict):
+            self.reset()
+            return
+        until_ts = int(shock_doc.get("until_bar_ts") or 0)
+        active = bool(shock_doc.get("active"))
+        self._oi_shock_latched = bool(shock_doc.get("oi_shock_latched", False))
+        self._oi_shock_bar_ts = shock_doc.get("oi_shock_bar_ts")
+        self._oi_shock_ref_oi = shock_doc.get("oi_shock_ref_oi")
+        if not active or until_ts <= 0 or (now_ts is not None and int(now_ts) >= until_ts):
+            self.cooldown_until_ts = 0
+            self.triggered_at_bar = None
+            self.last_triggers = []
+            return
+        self.cooldown_until_ts = until_ts
+        self.triggered_at_bar = shock_doc.get("triggered_at_bar")
+        self.last_triggers = list(shock_doc.get("triggers") or [])
 
     def evaluate(
         self,
@@ -66,6 +92,8 @@ class VolatilityShockGuard:
         atr_val: Optional[float] = None,
         oi_change_1h_pct: Optional[float] = None,
         funding_rate_pct: Optional[float] = None,
+        open_interest: Optional[float] = None,
+        oi_window_sec: int = 3600,
     ) -> ShockStatus:
         """
         Evaluate volatility-shock rules on the latest closed candle in `df_15m`
@@ -127,10 +155,35 @@ class VolatilityShockGuard:
 
         if oi_change_1h_pct is not None and np.isfinite(oi_change_1h_pct):
             fields_in_use.append("oi_1h_pct")
-            if abs(float(oi_change_1h_pct)) >= float(self.cfg.oi_pct):
-                triggers.append(
-                    f"oi_1h={float(oi_change_1h_pct):+.2f}% (>= {self.cfg.oi_pct:.1f}%)"
-                )
+            oi_pct_val = float(oi_change_1h_pct)
+            win_sec = max(60, int(oi_window_sec or getattr(self.cfg, "oi_window_sec", 3600)))
+            if abs(oi_pct_val) >= float(self.cfg.oi_pct):
+                is_new_oi_shock = False
+                if not self._oi_shock_latched:
+                    is_new_oi_shock = True
+                elif self._oi_shock_bar_ts is not None and int(bar_ts) >= int(self._oi_shock_bar_ts) + win_sec:
+                    # Previous shock has aged completely out of the rolling 1h window
+                    is_new_oi_shock = True
+                elif (
+                    open_interest is not None
+                    and self._oi_shock_ref_oi is not None
+                    and float(self._oi_shock_ref_oi) > 0
+                ):
+                    delta_from_ref = abs(float(open_interest) - float(self._oi_shock_ref_oi)) / float(self._oi_shock_ref_oi) * 100.0
+                    if delta_from_ref >= float(self.cfg.oi_pct):
+                        is_new_oi_shock = True
+
+                if is_new_oi_shock:
+                    triggers.append(
+                        f"oi_1h={oi_pct_val:+.2f}% (>= {self.cfg.oi_pct:.1f}%)"
+                    )
+                    self._oi_shock_latched = True
+                    self._oi_shock_bar_ts = int(bar_ts)
+                    self._oi_shock_ref_oi = float(open_interest) if (open_interest is not None and float(open_interest) > 0) else None
+            else:
+                self._oi_shock_latched = False
+                self._oi_shock_bar_ts = None
+                self._oi_shock_ref_oi = None
         else:
             fields_skipped.append("oi_1h_pct")
 
@@ -159,6 +212,7 @@ class VolatilityShockGuard:
             new_cd = int(bar_ts) + max(1, int(self.cfg.cooldown_bars)) * max(60, int(bar_secs))
             if not was_active:
                 newly_triggered = True
+                self.triggered_at_bar = int(bar_ts)
             if new_cd > self.cooldown_until_ts:
                 self.cooldown_until_ts = new_cd
             self.last_triggers = list(triggers)
@@ -166,6 +220,7 @@ class VolatilityShockGuard:
         active = bool(triggers) or (int(bar_ts) < int(self.cooldown_until_ts))
         if not active:
             self.last_triggers = []
+            self.triggered_at_bar = None
 
         self.last_fields_in_use = list(fields_in_use)
         return ShockStatus(

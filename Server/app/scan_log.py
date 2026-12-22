@@ -1,15 +1,16 @@
 """
 Scan Reject-Reason Log ("why no signal") — Self-Contained / Portable.
 
-- Persists one row per closed 15m scan in SQLite `scan_log` table via SQL migration
-  (Server/app/migrations/001_create_scan_log.sql).
-- Automatically prunes rows older than `retention_days` (default 7 days).
-- Supports querying by from/to timestamps and reason code, plus daily summary counts.
+- In shared MongoDB mode (`mongo_collection` provided): persists one document per closed
+  15m scan in MongoDB `scan_log` / `dev_scan_log` with a 7-day TTL index on `expires_at`
+  (expireAfterSeconds=0) and unique index on `bar_ts`.
+- In offline/backtest mode without MongoDB: falls back to SQLite `scan_log` table via
+  Server/app/migrations/001_create_scan_log.sql.
 """
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import logging
 from pathlib import Path
@@ -17,6 +18,8 @@ import sqlite3
 import threading
 import time
 from typing import Any, Dict, List, Optional
+
+from pymongo import ASCENDING, DESCENDING
 
 from app.config import ScanLogConfig, config as app_config
 
@@ -40,18 +43,48 @@ def apply_scan_log_migration(db_path: str | Path) -> None:
 
 
 class ScanLogStore:
-    """Thread-safe SQLite store for closed 15m scan reject-reason telemetry."""
+    """Thread-safe store for closed 15m scan reject-reason telemetry (MongoDB TTL primary, SQLite offline fallback)."""
 
     def __init__(
         self,
         cfg: Optional[ScanLogConfig] = None,
         db_path: Optional[str | Path] = None,
+        mongo_collection: Any = None,
+        is_test: bool = False,
     ):
         self.cfg = cfg or app_config.scan_log
         self.db_path = Path(db_path or self.cfg.db_path)
         self.retention_days = max(1, int(self.cfg.retention_days))
+        self.is_test = bool(is_test)
+        self._col = mongo_collection
         self._lock = threading.RLock()
-        apply_scan_log_migration(self.db_path)
+        if self._col is not None:
+            self._ensure_mongo_indexes()
+        else:
+            apply_scan_log_migration(self.db_path)
+
+    @property
+    def storage_backend(self) -> str:
+        return "mongodb" if self._col is not None else "sqlite"
+
+    def set_collection(self, collection: Any, is_test: Optional[bool] = None) -> None:
+        with self._lock:
+            self._col = collection
+            if is_test is not None:
+                self.is_test = bool(is_test)
+            if self._col is not None:
+                self._ensure_mongo_indexes()
+            else:
+                apply_scan_log_migration(self.db_path)
+
+    def _ensure_mongo_indexes(self) -> None:
+        if self._col is None:
+            return
+        try:
+            self._col.create_index("bar_ts", unique=True)
+            self._col.create_index([("expires_at", ASCENDING)], expireAfterSeconds=0)
+        except Exception as e:
+            log.debug("ScanLogStore index creation skipped: %s", e)
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path), timeout=10.0)
@@ -71,16 +104,18 @@ class ScanLogStore:
         scanned_at_ts: Optional[int] = None,
         details: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """Upsert one row per closed 15m bar and prune entries older than retention_days."""
+        """Upsert one row per closed 15m bar and retain `retention_days` of history."""
         ts_now = int(time.time() if scanned_at_ts is None else scanned_at_ts)
+        b_ts = int(bar_ts)
         deduped_codes: List[str] = []
         for c in reason_codes:
             code = str(c or "").strip().upper()
             if code and code not in deduped_codes:
                 deduped_codes.append(code)
 
-        row_dict = {
-            "bar_ts": int(bar_ts),
+        row_dict: Dict[str, Any] = {
+            "bar_ts": b_ts,
+            "bar_iso": datetime.fromtimestamp(b_ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
             "scanned_at_ts": ts_now,
             "regime": str(regime or "UNKNOWN"),
             "htf_bias": str(htf_bias or "NEUTRAL"),
@@ -91,9 +126,19 @@ class ScanLogStore:
             "reason_codes": deduped_codes,
             "details": details or {},
         }
+        if self.is_test:
+            row_dict["is_test"] = True
 
-        cutoff_ts = int(bar_ts) - self.retention_days * 86400
         with self._lock:
+            if self._col is not None:
+                mongo_doc = {
+                    **row_dict,
+                    "expires_at": datetime.fromtimestamp(b_ts, tz=timezone.utc) + timedelta(days=self.retention_days),
+                }
+                self._col.update_one({"bar_ts": b_ts}, {"$set": mongo_doc}, upsert=True)
+                return row_dict
+
+            cutoff_ts = b_ts - self.retention_days * 86400
             conn = self._connect()
             try:
                 conn.execute(
@@ -160,6 +205,24 @@ class ScanLogStore:
             "details": details,
         }
 
+    @staticmethod
+    def _mongo_doc_to_dict(doc: Dict[str, Any]) -> Dict[str, Any]:
+        b_ts = int(doc.get("bar_ts") or 0)
+        return {
+            "bar_ts": b_ts,
+            "bar_iso": doc.get("bar_iso") or datetime.fromtimestamp(b_ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+            "scanned_at_ts": doc.get("scanned_at_ts"),
+            "regime": doc.get("regime"),
+            "htf_bias": doc.get("htf_bias"),
+            "session": doc.get("session"),
+            "price": doc.get("price"),
+            "atr": doc.get("atr"),
+            "status": doc.get("status"),
+            "reason_codes": list(doc.get("reason_codes") or []),
+            "details": dict(doc.get("details") or {}),
+            **({"is_test": bool(doc.get("is_test"))} if "is_test" in doc else {}),
+        }
+
     def query(
         self,
         from_ts: Optional[int] = None,
@@ -167,19 +230,34 @@ class ScanLogStore:
         reason: Optional[str] = None,
         limit: int = 500,
     ) -> List[Dict[str, Any]]:
-        clauses: List[str] = []
-        params: List[Any] = []
-        if from_ts is not None:
-            clauses.append("bar_ts >= ?")
-            params.append(int(from_ts))
-        if to_ts is not None:
-            clauses.append("bar_ts <= ?")
-            params.append(int(to_ts))
-        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-        sql = f"SELECT * FROM scan_log {where_sql} ORDER BY bar_ts DESC LIMIT ?"
-        params.append(max(1, int(limit)))
-
+        lim = max(1, int(limit))
         with self._lock:
+            if self._col is not None:
+                filt: Dict[str, Any] = {}
+                ts_range: Dict[str, Any] = {}
+                if from_ts is not None:
+                    ts_range["$gte"] = int(from_ts)
+                if to_ts is not None:
+                    ts_range["$lte"] = int(to_ts)
+                if ts_range:
+                    filt["bar_ts"] = ts_range
+                if reason:
+                    filt["reason_codes"] = reason.strip().upper()
+                cursor = self._col.find(filt, {"_id": 0}).sort("bar_ts", DESCENDING).limit(lim)
+                return [self._mongo_doc_to_dict(d) for d in cursor]
+
+            clauses: List[str] = []
+            params: List[Any] = []
+            if from_ts is not None:
+                clauses.append("bar_ts >= ?")
+                params.append(int(from_ts))
+            if to_ts is not None:
+                clauses.append("bar_ts <= ?")
+                params.append(int(to_ts))
+            where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+            sql = f"SELECT * FROM scan_log {where_sql} ORDER BY bar_ts DESC LIMIT ?"
+            params.append(lim)
+
             conn = self._connect()
             try:
                 rows = conn.execute(sql, params).fetchall()

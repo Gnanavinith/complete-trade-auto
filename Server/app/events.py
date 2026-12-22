@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 from app.config import EventConfig, EventTypeRule, config as app_config
+from pymongo import ASCENDING
 
 log = logging.getLogger("events")
 
@@ -207,6 +208,85 @@ class ManualJsonEventSource(EventSource):
         return events
 
 
+class MongoEventSource(EventSource):
+    """MongoDB-backed event calendar source (`events` / `dev_events` collection)."""
+
+    def __init__(self, collection: Any):
+        self._col = collection
+        self.ensure_indexes()
+
+    def ensure_indexes(self) -> None:
+        if self._col is None:
+            return
+        try:
+            self._col.create_index("id", unique=True)
+            self._col.create_index([("timestamp", ASCENDING)])
+        except Exception as e:
+            log.debug("MongoEventSource index creation skipped: %s", e)
+
+    def fetch_events(self) -> List[MacroEvent]:
+        if self._col is None:
+            return []
+        raw_docs = list(self._col.find({}, {"_id": 0}).sort("timestamp", ASCENDING))
+        events: List[MacroEvent] = []
+        seen_ids: set[str] = set()
+        for item in raw_docs:
+            ev = validate_event_dict(item)
+            if ev.id not in seen_ids:
+                seen_ids.add(ev.id)
+                events.append(ev)
+        events.sort(key=lambda e: e.timestamp)
+        return events
+
+    def upsert_event(self, raw: Dict[str, Any]) -> Dict[str, Any]:
+        ev = validate_event_dict(raw)
+        doc: Dict[str, Any] = {
+            "id": ev.id,
+            "label": ev.label,
+            "type": ev.type,
+            "impact": ev.impact,
+            "timestamp": ev.timestamp,
+            "iso_utc": ev.iso_utc,
+            "source_url": ev.source_url,
+            "notes": ev.notes,
+        }
+        if ev.local_time:
+            doc["local_time"] = ev.local_time
+        if ev.timezone_name:
+            doc["timezone"] = ev.timezone_name
+        self._col.update_one({"id": ev.id}, {"$set": doc}, upsert=True)
+        return doc
+
+    def delete_event(self, event_id: str) -> bool:
+        res = self._col.delete_one({"id": str(event_id).strip()})
+        return bool(getattr(res, "deleted_count", 0) > 0)
+
+    def seed_from_json(self, json_path: str | Path, overwrite: bool = False) -> int:
+        loader = ManualJsonEventSource(json_path)
+        if not loader.exists():
+            return 0
+        events = loader.fetch_events()
+        if not events:
+            return 0
+        count = 0
+        for ev in events:
+            if not overwrite and self._col.find_one({"id": ev.id}) is not None:
+                continue
+            self.upsert_event({
+                "id": ev.id,
+                "label": ev.label,
+                "type": ev.type,
+                "impact": ev.impact,
+                "timestamp": ev.timestamp,
+                "local_time": ev.local_time,
+                "timezone": ev.timezone_name,
+                "source_url": ev.source_url,
+                "notes": ev.notes,
+            })
+            count += 1
+        return count
+
+
 def _legacy_nfp_window(ts: int) -> Tuple[bool, Optional[Dict[str, Any]]]:
     """Legacy fallback NFP rule: first Friday of month, 12:00-14:30 UTC (only if events.json missing)."""
     dt = datetime.fromtimestamp(int(ts), tz=timezone.utc)
@@ -242,9 +322,11 @@ class EventCalendar:
         cfg: Optional[EventConfig] = None,
         source: Optional[EventSource] = None,
         events: Optional[List[MacroEvent]] = None,
+        state_store: Optional[Any] = None,
     ):
         self.cfg = cfg or app_config.events
         self.source: Optional[EventSource] = source
+        self.state_store = state_store
         if self.source is None and events is None:
             self.source = ManualJsonEventSource(self.cfg.events_file)
 
@@ -304,6 +386,13 @@ class EventCalendar:
         if isinstance(self.source, ManualJsonEventSource) and self.source.has_changed():
             return self.reload(now_ts=now_ts)
         return False
+
+    def set_source(self, source: EventSource, now_ts: Optional[int] = None) -> bool:
+        self.source = source
+        return self.reload(now_ts=now_ts)
+
+    def set_state_store(self, state_store: Any) -> None:
+        self.state_store = state_store
 
     def is_source_missing(self) -> bool:
         return isinstance(self.source, ManualJsonEventSource) and not self.source.exists()
@@ -448,6 +537,23 @@ class EventCalendar:
         self.reload_if_modified(now_ts=ts)
         messages: List[str] = []
 
+        # 1. Hydrate dedupe sets from shared DB StateStore when connected
+        if self.state_store is not None:
+            try:
+                st = self.state_store.get_state(now_ts=ts)
+                ded = st.get("telegram_dedupe") or {}
+                for d in ded.get("daily_brief_dates") or []:
+                    self._sent_daily_dates.add(str(d))
+                for tok in ded.get("event_reminders") or []:
+                    if ":" in str(tok):
+                        ev_i, rem_m = str(tok).rsplit(":", 1)
+                        if rem_m.isdigit():
+                            self._sent_reminders.add((ev_i, int(rem_m)))
+            except Exception as e:
+                log.debug("Could not read telegram_dedupe from StateStore: %s", e)
+
+        dedupe_dirty = False
+
         # 1. Daily 06:30 UTC digest (within [06:30, 06:45) UTC once per UTC date)
         dt_utc = datetime.fromtimestamp(ts, tz=timezone.utc)
         date_key = dt_utc.strftime("%Y-%m-%d")
@@ -459,6 +565,7 @@ class EventCalendar:
         brief_min = bh * 60 + bm
         if date_key not in self._sent_daily_dates and brief_min <= now_min < (brief_min + 15):
             self._sent_daily_dates.add(date_key)
+            dedupe_dirty = True
             next_24h = [e for e in self.get_upcoming_events(now_ts=ts, days=1) if e["timestamp"] >= ts]
             if next_24h:
                 lines = [f"📅 MACRO EVENTS NEXT 24H ({date_key} {self.cfg.daily_brief_utc} UTC)"]
@@ -483,12 +590,23 @@ class EventCalendar:
                     key = (str(ev["id"]), int(rem_min))
                     if key not in self._sent_reminders:
                         self._sent_reminders.add(key)
+                        dedupe_dirty = True
                         mins_left = max(1, round(secs_until / 60.0))
                         messages.append(
                             f"⏰ EVENT REMINDER ({mins_left}m): {ev['label']} ({ev['type']} / {ev['action']})\n"
                             f"Scheduled: {ev['iso_utc']}\n"
                             f"Window: -{ev['minutes_before']}m / +{ev['minutes_after']}m"
                         )
+
+        if dedupe_dirty and self.state_store is not None:
+            try:
+                self.state_store.set_telegram_dedupe(
+                    daily_brief_dates=list(self._sent_daily_dates),
+                    event_reminders=[f"{ev_i}:{rem_m}" for ev_i, rem_m in self._sent_reminders],
+                    now_ts=ts,
+                )
+            except Exception as e:
+                log.debug("Could not persist telegram_dedupe to StateStore: %s", e)
 
         return messages
 

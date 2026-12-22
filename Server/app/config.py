@@ -6,6 +6,7 @@ All values are overridable via environment variables.
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+import socket
 
 # auto-load .env next to Server/ or parent
 try:
@@ -26,6 +27,13 @@ def _i(name: str, default: int) -> int:
 
 def _b(name: str, default: bool) -> bool:
     return os.getenv(name, str(default)).lower() in ("1", "true", "yes")
+
+
+def _normalize_engine_role(raw: str) -> str:
+    val = (raw or "primary").strip().lower()
+    if val in ("primary", "standby", "dev"):
+        return val
+    return "primary"
 
 
 def _env_first(*names: str, default: str = "") -> str:
@@ -216,6 +224,11 @@ class AppConfig:
     shock: ShockConfig = field(default_factory=ShockConfig)
     scan_log: ScanLogConfig = field(default_factory=ScanLogConfig)
     manual_pause: bool = _b("MANUAL_PAUSE", False)
+    engine_instance_name: str = os.getenv("ENGINE_INSTANCE_NAME", "").strip() or f"{socket.gethostname()}-{os.getpid()}"
+    engine_role: str = _normalize_engine_role(os.getenv("ENGINE_ROLE", "primary"))
+    lock_ttl_seconds: int = _i("LOCK_TTL_SECONDS", 30)
+    dev_telegram_enabled: bool = _b("DEV_TELEGRAM_ENABLED", False)
+    admin_token: str = os.getenv("ADMIN_TOKEN", "").strip()
     api_port: int = int(_env_first("PYTHON_ENGINE_PORT", "PORT", default="8000"))
     cors_origins: str = os.getenv("CORS_ORIGINS", "").strip()
     cors_allow_all: bool = _b("CORS_ALLOW_ALL", True)
@@ -233,10 +246,25 @@ class AppConfig:
     mongodb_equity_collection: str = os.getenv("MONGODB_EQUITY_COLLECTION", "equity_logs")
     mongodb_subscribers_collection: str = os.getenv("MONGODB_SUBSCRIBERS_COLLECTION", "btc_telegram_subscribers")
     mongodb_scan_log_collection: str = os.getenv("MONGODB_SCAN_LOG_COLLECTION", "scan_log")
+    mongodb_engine_state_collection: str = os.getenv("MONGODB_ENGINE_STATE_COLLECTION", "engine_state")
+    mongodb_engine_lock_collection: str = os.getenv("MONGODB_ENGINE_LOCK_COLLECTION", "engine_lock")
+    mongodb_events_collection: str = os.getenv("MONGODB_EVENTS_COLLECTION", "events")
     signals_log_file: str = os.getenv(
         "SIGNALS_LOG_FILE",
         str(Path(__file__).resolve().parent.parent / "data" / "signals.json"),
     )
+
+    @property
+    def is_dev(self) -> bool:
+        return self.engine_role == "dev"
+
+    def collection_name(self, base_name: str) -> str:
+        name = (base_name or "").strip()
+        if not name:
+            return name
+        if self.is_dev and not name.startswith("dev_"):
+            return f"dev_{name}"
+        return name
 
 
 config = AppConfig()

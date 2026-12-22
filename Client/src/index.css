@@ -62,9 +62,7 @@ body {
   position: sticky;
   top: 0;
   z-index: var(--z-header, 30);
-  background-color: var(--header-bg);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: var(--header-bg, var(--bg));
   border-bottom: 1px solid var(--border);
 }
 
@@ -82,7 +80,13 @@ body {
 }
 
 .cta-header-nav {
+  position: relative;
   justify-self: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cta-header-nav-scroll {
   min-width: 0;
   max-width: 100%;
 }
@@ -99,6 +103,31 @@ body {
 .cta-pill-ctrl {
   height: 40px;
   min-height: 40px;
+}
+
+.cta-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  min-height: 40px;
+  max-width: 180px;
+  padding-inline: 12px;
+  border-radius: 9999px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cta-status-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.cta-price-compact {
+  display: none;
 }
 
 .cta-kpi-grid {
@@ -140,23 +169,24 @@ body {
   .cta-live-p95 {
     display: none;
   }
-
-  .cta-guard-label-short {
-    display: none;
-  }
 }
 
 @media (max-width: 900px) {
   .cta-header-inner {
     grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 10px;
-    row-gap: 10px;
+    column-gap: 12px;
     padding-block: 10px;
   }
 
   .cta-header-nav {
-    grid-column: 1 / -1;
-    justify-self: stretch;
+    display: none;
+  }
+
+  .cta-mobile-bottom-nav {
+    display: block;
+  }
+
+  .cta-header-nav-scroll {
     width: 100%;
     overflow-x: auto;
   }
@@ -165,25 +195,17 @@ body {
     display: inline;
   }
 
-  button,
-  [role="button"] {
-    min-height: 40px;
-  }
-}
-
-@media (max-width: 480px) {
-  .cta-header-actions {
-    gap: 6px;
-  }
-
-  .cta-live-text {
-    display: none;
-  }
-
-  .cta-live-pill {
+  .cta-status-pill {
     width: 40px;
+    min-width: 40px;
+    max-width: 40px;
     padding-inline: 0 !important;
     justify-content: center;
+  }
+
+  .cta-status-text,
+  .cta-status-count {
+    display: none;
   }
 
   .cta-scan-label {
@@ -194,6 +216,31 @@ body {
     width: 40px;
     padding-inline: 0 !important;
     justify-content: center;
+  }
+
+  button,
+  [role="button"] {
+    min-height: 40px;
+  }
+}
+
+@media (min-width: 901px) {
+  .cta-mobile-bottom-nav {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .cta-brand-subtitle {
+    display: none;
+  }
+
+  .cta-price-full {
+    display: none;
+  }
+
+  .cta-price-compact {
+    display: inline;
   }
 
   .cta-price-pill {

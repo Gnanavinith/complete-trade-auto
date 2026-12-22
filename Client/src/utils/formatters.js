@@ -3,6 +3,14 @@ export const money = (v, decimals = 2) => {
   return `$${Number(v).toLocaleString(undefined, { maximumFractionDigits: decimals })}`
 }
 
+export const compactMoney = (v) => {
+  const num = Number(v)
+  if (v === null || v === undefined || !Number.isFinite(num) || num <= 0) return '—'
+  if (num >= 1_000_000) return `$${(num / 1_000_000).toFixed(2)}M`
+  if (num >= 1_000) return `$${(num / 1_000).toFixed(1)}K`
+  return `$${num.toFixed(0)}`
+}
+
 export const fmtR = (v) => {
   if (v === null || v === undefined || Number.isNaN(Number(v))) return '—'
   const n = Number(v)

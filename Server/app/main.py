@@ -13,16 +13,18 @@ if _server_dir not in sys.path:
     sys.path.insert(0, _server_dir)
 
 import asyncio
+import hmac
 import logging
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from app.config import config
 from app.delta_client import make_delta_client
+from app.events import MongoEventSource
 from app.price_feed import PriceFeed
 from app.signal_engine import SignalOnlyEngine
 from app.backtest import Backtester, compute_cost_diagnostics
@@ -30,6 +32,7 @@ from app.telegram import telegram_notifier
 from app.db import (
     connect_mongo,
     close_mongo,
+    db_manager,
     save_signal_to_db,
     save_scan_log_to_db,
     get_signals_from_db,
@@ -103,8 +106,55 @@ async def _persist_if_signal(cycle_result: dict):
         await save_signal_to_db(sig)
 
 
+def attach_mongo_stores(sync_db) -> None:
+    """Attach MongoDB collections as single source of truth across engine and API."""
+    if sync_db is None:
+        return
+    signal_engine.state_store.set_collection(sync_db[config.collection_name(config.mongodb_engine_state_collection)])
+    signal_engine.lock_manager.set_collections(
+        prod_collection=sync_db[config.mongodb_engine_lock_collection],
+        dev_collection=sync_db[config.collection_name(config.mongodb_engine_lock_collection)],
+    )
+    signal_engine.signal_logger.set_collection(
+        sync_db[config.collection_name(config.mongodb_signals_collection)],
+        is_test=config.is_dev,
+    )
+    if signal_engine.scan_logger is not None:
+        signal_engine.scan_logger.set_collection(
+            sync_db[config.collection_name(config.mongodb_scan_log_collection)],
+            is_test=config.is_dev,
+        )
+    if signal_engine.event_calendar is not None:
+        ev_source = MongoEventSource(sync_db[config.collection_name(config.mongodb_events_collection)])
+        signal_engine.event_calendar.set_source(ev_source)
+
+
+def _require_admin_token(request: Request) -> None:
+    expected = os.getenv("ADMIN_TOKEN", config.admin_token).strip()
+    if not expected:
+        raise HTTPException(
+            status_code=503,
+            detail="ADMIN_TOKEN is not configured on the server.",
+        )
+    provided = request.headers.get("X-Admin-Token", "").strip()
+    if not provided:
+        auth_hdr = request.headers.get("Authorization", "").strip()
+        if auth_hdr.lower().startswith("bearer "):
+            provided = auth_hdr[7:].strip()
+    if not provided or not hmac.compare_digest(provided, expected):
+        raise HTTPException(status_code=401, detail="Invalid or missing admin token.")
+
+
 async def _run_slow_scan_async(closed_candle_ts: int | None = None, force: bool = False) -> dict:
     global _last_cycle_at
+    if not signal_engine.lock_manager.is_writer:
+        return {
+            "timestamp": int(time.time()),
+            "status": "ok",
+            "action": "standby",
+            "reason": f"STANDBY (writer lock held by {signal_engine.lock_manager.current_status.lock_holder})",
+            "mode": "SIGNAL_ONLY",
+        }
     async with _get_engine_lock():
         cycle_result = await asyncio.to_thread(
             signal_engine.run_slow_scan,
@@ -114,8 +164,9 @@ async def _run_slow_scan_async(closed_candle_ts: int | None = None, force: bool 
         )
         _last_cycle_at = time.time()
         log.info("Slow SMC scan: action=%s reason=%s", cycle_result.get("action"), cycle_result.get("reason", ""))
-        await _persist_if_signal(cycle_result)
-        if signal_engine.scan_logger is not None:
+        if signal_engine.signal_logger._col is None:
+            await _persist_if_signal(cycle_result)
+        if signal_engine.scan_logger is not None and signal_engine.scan_logger.storage_backend != "mongodb":
             latest_scans = signal_engine.scan_logger.query(limit=1)
             if latest_scans:
                 await save_scan_log_to_db(latest_scans[0])
@@ -125,13 +176,14 @@ async def _run_slow_scan_async(closed_candle_ts: int | None = None, force: bool 
 
 async def _on_price_tick(snap: dict):
     global _last_cycle_at
-    if signal_engine.signal_logger.get_active_signal() is not None:
+    if signal_engine.lock_manager.is_writer and signal_engine.signal_logger.get_active_signal() is not None:
         async with _get_engine_lock():
             tick_result = await asyncio.to_thread(signal_engine.run_fast_tick)
             _last_cycle_at = time.time()
             if tick_result.get("event"):
                 log.info("Fast path event: %s | action=%s", tick_result.get("event"), tick_result.get("action"))
-                await _persist_if_signal(tick_result)
+                if signal_engine.signal_logger._col is None:
+                    await _persist_if_signal(tick_result)
                 await _broadcast({"type": "signal_update", "result": tick_result})
     if _ws_clients:
         await _broadcast({"type": "price_tick", "feed": price_feed.get_metrics()})
@@ -145,13 +197,20 @@ async def _on_15m_candle_close(closed_ts: int):
 
 async def signal_loop():
     """
-    Two-speed engine coordinator:
+    Two-speed engine coordinator with single-writer lock lease:
     - Slow path runs on 15m candle close (WS candlestick event or HH:MM:03 UTC at :00/:15/:30/:45).
     - Fast path runs on throttled WS ticks (<=1/s) while PENDING_ENTRY or ACTIVE, with 1s safety check.
+    - Non-writer STANDBY instances renew/monitor lock heartbeat cleanly and take over on expiry.
     """
     global _last_cycle_at, _pending_closed_candle_ts
-    log.info("Starting Two-Speed SignalOnlyEngine loop (15m close slow path + 1Hz tick fast path)...")
+    log.info(
+        "Starting Two-Speed SignalOnlyEngine loop (instance=%s, role=%s, state_source=%s)...",
+        signal_engine.lock_manager.instance_name,
+        signal_engine.lock_manager.configured_role,
+        signal_engine.state_store.state_source,
+    )
     try:
+        await asyncio.to_thread(signal_engine.lock_manager.acquire_or_renew)
         await asyncio.to_thread(signal_engine.initialize)
     except Exception as e:
         log.error("Signal engine initialization error: %s", e)
@@ -162,16 +221,32 @@ async def signal_loop():
             break
         await asyncio.sleep(0.1)
 
-    try:
-        await _run_slow_scan_async(force=True)
-    except Exception as e:
-        log.error("Initial slow scan error: %s", e)
+    if signal_engine.lock_manager.is_writer:
+        try:
+            await _run_slow_scan_async(force=True)
+        except Exception as e:
+            log.error("Initial slow scan error: %s", e)
 
     evt = _get_candle_close_event()
     last_reminder_check = 0.0
+    last_lock_refresh = 0.0
+    was_writer = signal_engine.lock_manager.is_writer
     while True:
         try:
             now_m = time.monotonic()
+            if (now_m - last_lock_refresh) >= 10.0:
+                last_lock_refresh = now_m
+                lock_stat = await asyncio.to_thread(signal_engine.lock_manager.acquire_or_renew)
+                if lock_stat.is_writer and not was_writer:
+                    log.info("Lock acquired by '%s'; reconciling shared state before scanning.", lock_stat.instance_name)
+                    await asyncio.to_thread(signal_engine.reconcile_state)
+                was_writer = lock_stat.is_writer
+
+            if not signal_engine.lock_manager.is_writer:
+                evt.clear()
+                await asyncio.sleep(5.0)
+                continue
+
             if (now_m - last_reminder_check) >= 25.0 and signal_engine.event_calendar is not None:
                 last_reminder_check = now_m
                 due_msgs = await asyncio.to_thread(signal_engine.event_calendar.check_notifications, None)
@@ -198,7 +273,8 @@ async def signal_loop():
                     tick_result = await asyncio.to_thread(signal_engine.run_fast_tick)
                     _last_cycle_at = time.time()
                     if tick_result.get("event"):
-                        await _persist_if_signal(tick_result)
+                        if signal_engine.signal_logger._col is None:
+                            await _persist_if_signal(tick_result)
                         await _broadcast({"type": "signal_update", "result": tick_result})
                 # Check if 15m boundary also arrived
                 if seconds_until_next_15m_close(offset_sec=3) > 895:
@@ -229,22 +305,16 @@ async def _broadcast(payload: dict):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await connect_mongo()
-    # Hydrate local signal logger from MongoDB if available
-    try:
-        db_sigs = await get_signals_from_db(200)
-        existing_ids = {s.get("id") for s in signal_engine.signal_logger.list_signals(500)}
-        for s in reversed(db_sigs):
-            if s.get("id") and s.get("id") not in existing_ids:
-                signal_engine.signal_logger.upsert_signal(s)
-    except Exception as e:
-        log.warning("Could not hydrate signals from MongoDB: %s", e)
+    if db_manager.sync_db is not None:
+        attach_mongo_stores(db_manager.sync_db)
 
     # Hydrate Telegram subscribers from MongoDB & ensure env seed IDs are persisted
     try:
         db_subs = await get_telegram_subscribers()
         telegram_notifier.merge_subscribers([s.get("chat_id") for s in db_subs if s.get("chat_id")])
-        for seed_id in telegram_notifier._parse_env_chat_ids():
-            await upsert_telegram_subscriber(seed_id, {"chat_type": "seed", "subscribed_ts": int(time.time())})
+        if signal_engine.lock_manager.acquire_or_renew().is_writer:
+            for seed_id in telegram_notifier._parse_env_chat_ids():
+                await upsert_telegram_subscriber(seed_id, {"chat_type": "seed", "subscribed_ts": int(time.time())})
     except Exception as e:
         log.warning("Could not hydrate Telegram subscribers from MongoDB: %s", e)
 
@@ -263,6 +333,7 @@ async def lifespan(app: FastAPI):
             await engine_task
         except asyncio.CancelledError:
             pass
+    signal_engine.lock_manager.release()
     await price_feed.stop()
     await close_mongo()
 
@@ -411,23 +482,48 @@ def get_status():
         diag.setdefault("feed_status", "STALE FEED")
 
     now_ts = int(time.time())
+    shared_st = signal_engine.state_store.get_state(now_ts=now_ts)
     pause_state = signal_engine.get_pause_state(now_ts=now_ts)
     events_state = signal_engine.event_calendar.summary_state(now_ts=now_ts) if signal_engine.event_calendar else None
-    shock_state = (
-        signal_engine.last_shock_status.to_dict()
-        if signal_engine.last_shock_status is not None
-        else {
-            "active": bool(signal_engine.shock_guard.cooldown_until_ts and now_ts < signal_engine.shock_guard.cooldown_until_ts),
-            "cooldown_until_ts": signal_engine.shock_guard.cooldown_until_ts,
-            "triggers": list(signal_engine.shock_guard.last_triggers),
-            "fields_in_use": list(signal_engine.shock_guard.last_fields_in_use),
-        }
-    )
+
+    sh_raw = dict(shared_st.get("shock") or {})
+    sh_until = int(sh_raw.get("until_bar_ts") or 0)
+    sh_active = bool(sh_raw.get("active") and (sh_until <= 0 or now_ts < sh_until))
+    shock_state = {
+        "active": sh_active,
+        "triggered_at_bar": sh_raw.get("triggered_at_bar"),
+        "until_bar_ts": sh_until if sh_active else 0,
+        "cooldown_until_ts": sh_until if sh_active else 0,
+        "triggers": list(sh_raw.get("triggers") or []) if sh_active else [],
+        "last_oi": sh_raw.get("last_oi"),
+        "last_funding": sh_raw.get("last_funding"),
+        "last_checked_ts": sh_raw.get("last_checked_ts"),
+        "range_atr_ratio": sh_raw.get("range_atr_ratio"),
+        "move_pct": sh_raw.get("move_pct"),
+        "oi_change_1h_pct": sh_raw.get("oi_change_1h_pct"),
+        "funding_rate_pct": sh_raw.get("funding_rate_pct"),
+        "fields_in_use": list(signal_engine.shock_guard.last_fields_in_use),
+    }
+
+    lock_info = signal_engine.lock_manager.read_lock_info().to_dict(now_ts=now_ts)
 
     return {
         "mode": "SIGNAL_ONLY",
         "loop_mode": "TWO_SPEED",
         "execution_enabled": config.execution_enabled,
+        "state_source": signal_engine.state_store.state_source,
+        "is_test": config.is_dev,
+        "instance": {
+            "name": lock_info["instance_name"],
+            "configured_role": lock_info["configured_role"],
+            "effective_role": lock_info["effective_role"],
+            "is_writer": lock_info["is_writer"],
+            "lock_holder": lock_info["lock_holder"],
+            "heartbeat_ts": lock_info["heartbeat_ts"],
+            "heartbeat_age_sec": lock_info["heartbeat_age_sec"],
+            "expires_at_ts": lock_info["expires_at_ts"],
+            "is_production_lock": lock_info["is_production_lock"],
+        },
         "symbol": signal_engine.btc_symbol,
         "price": live_price,
         "bid": feed_metrics.get("bid"),
@@ -437,6 +533,10 @@ def get_status():
         "pause_state": pause_state,
         "events": events_state,
         "shock": shock_state,
+        "loss_guard": dict(shared_st.get("loss_guard") or {}),
+        "cooldown": dict(shared_st.get("cooldown") or {}),
+        "last_scan_bar_ts": shared_st.get("last_scan_bar_ts"),
+        "engine_state_version": shared_st.get("version"),
         "active_signal": active_signal,
         "latest_signal": latest_signal,
         "bucket_estimate": bucket_estimate,
@@ -766,10 +866,71 @@ def get_last_decision():
 
 @app.get("/events")
 def get_events():
-    """Return upcoming 7-day macro events and active window state."""
+    """Return upcoming 7-day macro events and active window state (reads from DB when connected)."""
     if signal_engine.event_calendar is None:
         return {"enabled": False, "events_loaded": 0, "stale_calendar": True, "active_window": {"action": "NONE", "in_window": False}, "upcoming_7d": []}
+    if isinstance(signal_engine.event_calendar.source, MongoEventSource):
+        signal_engine.event_calendar.reload()
     return signal_engine.event_calendar.summary_state()
+
+
+@app.post("/events")
+def create_or_update_event(request: Request, payload: dict = Body(...)):
+    """Create or update a macro event in MongoDB `events` collection (admin token required)."""
+    _require_admin_token(request)
+    if signal_engine.event_calendar is None or not isinstance(signal_engine.event_calendar.source, MongoEventSource):
+        raise HTTPException(status_code=503, detail="Events database collection is not connected.")
+    try:
+        saved = signal_engine.event_calendar.source.upsert_event(payload)
+        signal_engine.event_calendar.reload()
+        return {"ok": True, "event": saved}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/events/{event_id}")
+def delete_event(event_id: str, request: Request):
+    """Delete a macro event from MongoDB `events` collection (admin token required)."""
+    _require_admin_token(request)
+    if signal_engine.event_calendar is None or not isinstance(signal_engine.event_calendar.source, MongoEventSource):
+        raise HTTPException(status_code=503, detail="Events database collection is not connected.")
+    deleted = signal_engine.event_calendar.source.delete_event(event_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"Event '{event_id}' not found.")
+    signal_engine.event_calendar.reload()
+    return {"ok": True, "deleted": event_id}
+
+
+@app.post("/pause")
+def admin_pause(request: Request, payload: dict | None = Body(default=None)):
+    """Set persistent manual pause in shared engine_state (admin token required)."""
+    _require_admin_token(request)
+    body = payload or {}
+    by = str(body.get("by") or "admin").strip()
+    note = body.get("note")
+    updated = signal_engine.state_store.set_manual_pause(active=True, by=by, note=note)
+    return {
+        "ok": True,
+        "state_source": signal_engine.state_store.state_source,
+        "manual_pause": updated.get("manual_pause"),
+        "pause_state": signal_engine.get_pause_state(),
+    }
+
+
+@app.post("/resume")
+def admin_resume(request: Request, payload: dict | None = Body(default=None)):
+    """Clear persistent manual pause in shared engine_state (admin token required)."""
+    _require_admin_token(request)
+    body = payload or {}
+    by = str(body.get("by") or "admin").strip()
+    note = body.get("note")
+    updated = signal_engine.state_store.set_manual_pause(active=False, by=by, note=note)
+    return {
+        "ok": True,
+        "state_source": signal_engine.state_store.state_source,
+        "manual_pause": updated.get("manual_pause"),
+        "pause_state": signal_engine.get_pause_state(),
+    }
 
 
 @app.get("/scan-log")

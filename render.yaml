@@ -42,6 +42,14 @@ services:
         value: "0"
       - key: COOLDOWN_BARS
         value: "0"
+      - key: ENGINE_ROLE
+        value: primary
+      - key: LOCK_TTL_SECONDS
+        value: "30"
+      - key: DEV_TELEGRAM_ENABLED
+        value: "false"
+      - key: ADMIN_TOKEN
+        sync: false
       - key: GEMINI_MODEL
         value: gemini-3.1-flash-lite
       - key: MONGODB_URI

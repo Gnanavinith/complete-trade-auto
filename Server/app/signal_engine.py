@@ -19,6 +19,7 @@ from app.price_feed import PriceFeed
 from app.regime import detect_regime, MarketRegime
 from app.scan_log import ScanLogStore
 from app.shock import ShockStatus, VolatilityShockGuard
+from app.state_store import EngineLockManager, StateStore
 from app.strategies.smc import SmcSignal, SmcStrategy, is_in_trading_session
 from app.signal_logger import SignalLogger
 from app.stats.bucket_stats import BucketStatsTracker
@@ -256,6 +257,7 @@ def evaluate_limit_order_plan(
     """
     Validate manual limit-order plan alert conditions:
     - Price must still be on the approach side of the zone (never already touched or passed entry).
+    - Price must NOT have already passed TP1 (prevents dead-on-arrival EXPIRED_TP1_BEFORE_FILL signals).
     - Price must be farther than min_distance_to_zone_atr * ATR from entry.
     Returns (allowed, reason_code).
     """
@@ -270,9 +272,14 @@ def evaluate_limit_order_plan(
     zone = smc_sig.entry_zone or [entry, entry]
     zone_bottom = float(zone[0])
     zone_top = float(zone[1])
+    tp1 = float(smc_sig.take_profit) if smc_sig.take_profit is not None else 0.0
     min_dist = max(0.0, float(min_distance_to_zone_atr)) * max(0.0, float(atr_val))
 
     if smc_sig.action == "long":
+        if tp1 > 0.0:
+            tp_ref = bid if (bid is not None and bid > 0) else live_price
+            if live_price >= tp1 or tp_ref >= tp1:
+                return False, "SKIPPED_TP1_ALREADY_PASSED"
         touch_ref = min(live_price, ask) if (ask is not None and ask > 0) else live_price
         if touch_ref <= zone_top or live_price <= entry:
             return False, "SKIPPED_ALREADY_TOUCHED"
@@ -282,6 +289,10 @@ def evaluate_limit_order_plan(
         return True, "OK"
 
     # short
+    if tp1 > 0.0:
+        tp_ref = ask if (ask is not None and ask > 0) else live_price
+        if live_price <= tp1 or tp_ref <= tp1:
+            return False, "SKIPPED_TP1_ALREADY_PASSED"
     touch_ref = max(live_price, bid) if (bid is not None and bid > 0) else live_price
     if touch_ref >= zone_bottom or live_price >= entry:
         return False, "SKIPPED_ALREADY_TOUCHED"
@@ -596,13 +607,35 @@ class SignalOnlyEngine:
         event_calendar: Optional[EventCalendar] = None,
         shock_guard: Optional[VolatilityShockGuard] = None,
         scan_logger: Optional[ScanLogStore] = None,
+        state_store: Optional[StateStore] = None,
+        lock_manager: Optional[EngineLockManager] = None,
     ):
         self.cfg = cfg
         self.client = client
-        self.signal_logger = logger or SignalLogger(cfg.signals_log_file)
+        self.signal_logger = logger or SignalLogger(cfg.signals_log_file, is_test=cfg.is_dev)
         self.notifier = notifier or telegram_notifier
         self.price_feed = price_feed
-        self.event_calendar = event_calendar or EventCalendar(cfg.events)
+        self.btc_product_id: Optional[int] = None
+        self.btc_symbol: str = cfg.strategy.symbol or "BTCUSD"
+
+        self.state_store = state_store or StateStore(
+            symbol=self.btc_symbol,
+            instance_name=cfg.engine_instance_name,
+            is_test=cfg.is_dev,
+            initial_manual_pause=bool(getattr(cfg, "manual_pause", False)),
+        )
+        self.lock_manager = lock_manager or EngineLockManager(
+            symbol=self.btc_symbol,
+            instance_name=cfg.engine_instance_name,
+            configured_role=cfg.engine_role,
+            ttl_seconds=cfg.lock_ttl_seconds,
+        )
+        if hasattr(self.notifier, "set_writer_check"):
+            self.notifier.set_writer_check(lambda: self.lock_manager.is_writer)
+
+        self.event_calendar = event_calendar or EventCalendar(cfg.events, state_store=self.state_store)
+        if hasattr(self.event_calendar, "set_state_store"):
+            self.event_calendar.set_state_store(self.state_store)
         self.shock_guard = shock_guard or VolatilityShockGuard(cfg.shock)
         if scan_logger is not None:
             self.scan_logger = scan_logger
@@ -612,7 +645,7 @@ class SignalOnlyEngine:
                 if logger is not None
                 else cfg.scan_log.db_path
             )
-            self.scan_logger = ScanLogStore(cfg.scan_log, db_path=default_scan_db)
+            self.scan_logger = ScanLogStore(cfg.scan_log, db_path=default_scan_db, is_test=cfg.is_dev)
         else:
             self.scan_logger = None
 
@@ -627,17 +660,84 @@ class SignalOnlyEngine:
             )
             self.bucket_stats = BucketStatsTracker(cfg.stats, storage_path=default_bucket_path, auto_load=True)
 
-        self.btc_product_id: Optional[int] = None
-        self.btc_symbol: str = cfg.strategy.symbol or "BTCUSD"
         self.last_cooldown_until_ts: int = 0
         self.last_price: Optional[float] = None
         self.last_diagnostic: Dict[str, Any] = {}
         self._last_slow_candle_ts: Optional[int] = None
-        self.manual_paused: bool = bool(getattr(cfg, "manual_pause", False))
-        self.daily_loss_paused: bool = False
-        self.loss_streak_paused: bool = False
         self.last_event_eval: Optional[EventEvaluation] = None
         self.last_shock_status: Optional[ShockStatus] = None
+
+    @property
+    def manual_paused(self) -> bool:
+        return bool((self.state_store.get_state().get("manual_pause") or {}).get("active"))
+
+    @manual_paused.setter
+    def manual_paused(self, val: bool) -> None:
+        self.state_store.set_manual_pause(active=bool(val), by=self.cfg.engine_instance_name)
+
+    @property
+    def daily_loss_paused(self) -> bool:
+        lg = self.state_store.get_state().get("loss_guard") or {}
+        return lg.get("reason_code") == "PAUSED_DAILY_LOSS" and int(lg.get("paused_until") or 0) > int(time.time())
+
+    @daily_loss_paused.setter
+    def daily_loss_paused(self, val: bool) -> None:
+        lg = dict(self.state_store.get_state().get("loss_guard") or {})
+        if val:
+            lg.update({"paused_until": int(time.time()) + 86400, "reason_code": "PAUSED_DAILY_LOSS"})
+        elif lg.get("reason_code") == "PAUSED_DAILY_LOSS":
+            lg.update({"paused_until": 0, "reason_code": None})
+        self.state_store.set_loss_guard(lg)
+
+    @property
+    def loss_streak_paused(self) -> bool:
+        lg = self.state_store.get_state().get("loss_guard") or {}
+        return lg.get("reason_code") == "PAUSED_LOSS_STREAK" and int(lg.get("paused_until") or 0) > int(time.time())
+
+    @loss_streak_paused.setter
+    def loss_streak_paused(self, val: bool) -> None:
+        lg = dict(self.state_store.get_state().get("loss_guard") or {})
+        if val:
+            lg.update({"paused_until": int(time.time()) + 86400, "reason_code": "PAUSED_LOSS_STREAK"})
+        elif lg.get("reason_code") == "PAUSED_LOSS_STREAK":
+            lg.update({"paused_until": 0, "reason_code": None})
+        self.state_store.set_loss_guard(lg)
+
+    def reconcile_state(self, now_ts: Optional[int] = None) -> Dict[str, Any]:
+        """Load shared engine_state from DB, drop expired guards, rebuild loss_guard/cooldown from closed signals."""
+        ts = int(time.time() if now_ts is None else now_ts)
+        bar_secs = 3600 if self.cfg.strategy.timeframe == "1h" else 900
+        sigs = self.signal_logger.list_signals(500)
+        reconciled = self.state_store.load_and_reconcile(
+            signals=sigs,
+            cooldown_bars=self.cfg.strategy.signal_cooldown_bars,
+            bar_secs=bar_secs,
+            now_ts=ts,
+            persist=self.lock_manager.is_writer,
+        )
+        self.shock_guard.hydrate_from_state(reconciled.get("shock"), now_ts=ts)
+        self.last_cooldown_until_ts = int((reconciled.get("cooldown") or {}).get("until_bar_ts") or 0)
+        self._last_slow_candle_ts = reconciled.get("last_scan_bar_ts")
+        return reconciled
+
+    def _sync_guards_from_closed_signals(self, ts_now: int) -> None:
+        bar_secs = 3600 if self.cfg.strategy.timeframe == "1h" else 900
+        cur_lg = self.state_store.get_state(now_ts=ts_now).get("loss_guard")
+        lg, cd = StateStore.compute_guards_from_signals(
+            signals=self.signal_logger.list_signals(500),
+            cooldown_bars=self.cfg.strategy.signal_cooldown_bars,
+            bar_secs=bar_secs,
+            now_ts=ts_now,
+            existing_loss_guard=cur_lg,
+        )
+        self.state_store.set_loss_guard(lg, now_ts=ts_now)
+        self.state_store.set_cooldown(
+            last_close_ts=cd["last_close_ts"],
+            until_bar_ts=cd["until_bar_ts"],
+            reason=cd.get("reason"),
+            now_ts=ts_now,
+        )
+        self.last_cooldown_until_ts = int(cd["until_bar_ts"])
 
     def initialize(self):
         """Read-only initialization (discovers BTCUSD product ID without auth calls)."""
@@ -645,10 +745,16 @@ class SignalOnlyEngine:
         self.btc_symbol = self.client._btc_symbol
         if self.price_feed is not None:
             self.price_feed.symbol = self.btc_symbol
+        self.state_store.symbol = self.btc_symbol
+        self.lock_manager.symbol = self.btc_symbol
+        self.reconcile_state()
         log.info(
-            "SignalOnlyEngine initialized (product_id=%d, symbol=%s, execution_enabled=%s)",
+            "SignalOnlyEngine initialized (product_id=%d, symbol=%s, role=%s/%s, state_source=%s, execution_enabled=%s)",
             self.btc_product_id,
             self.btc_symbol,
+            self.lock_manager.configured_role,
+            self.lock_manager.current_status.effective_role,
+            self.state_store.state_source,
             self.cfg.execution_enabled,
         )
 
@@ -730,6 +836,7 @@ class SignalOnlyEngine:
                         self.bucket_stats.update_from_signal(active, save=True)
                 except Exception as e:
                     log.warning("Incremental bucket stats update skipped: %s", e)
+                self._sync_guards_from_closed_signals(now_ts)
             self._safe_notify_followup(active, notif["event"], notif["detail"])
         return update
 
@@ -768,6 +875,7 @@ class SignalOnlyEngine:
                     self.bucket_stats.update_from_signal(active_sig, save=True)
             except Exception as e:
                 log.warning("Incremental bucket stats update skipped: %s", e)
+            self._sync_guards_from_closed_signals(now_ts)
             self._safe_notify_followup(
                 active_sig,
                 "CANCELLED",
@@ -791,23 +899,33 @@ class SignalOnlyEngine:
         return None
 
     def get_pause_state(self, now_ts: Optional[int] = None) -> Dict[str, Any]:
-        """Return structured pause state & exact reason code for status pills and UI badges."""
+        """Return structured pause state from shared StateStore (single source of truth across instances)."""
         ts = int(time.time() if now_ts is None else now_ts)
+        st = self.state_store.get_state(now_ts=ts)
+        mp = st.get("manual_pause") or {}
+        lg = st.get("loss_guard") or {}
+        sh = st.get("shock") or {}
+
         ev_eval = self.last_event_eval or (
             self.event_calendar.evaluate_at(ts, auto_reload=False) if self.event_calendar else None
         )
-        sh_stat = self.last_shock_status
-        shock_active = bool(
-            sh_stat is not None and (sh_stat.active or (sh_stat.cooldown_until_ts and ts < sh_stat.cooldown_until_ts))
-        )
+        shock_until = int(sh.get("until_bar_ts") or 0)
+        shock_active = bool(sh.get("active") and (shock_until <= 0 or ts < shock_until))
         feed_stale = bool(self.price_feed is not None and self.price_feed.is_stale(now_ts=ts))
 
-        if self.manual_paused:
-            return {"paused": True, "reason_code": "PAUSED_MANUAL", "label": "Paused: Manual"}
-        if self.daily_loss_paused:
-            return {"paused": True, "reason_code": "PAUSED_DAILY_LOSS", "label": "Paused: Daily Loss"}
-        if self.loss_streak_paused:
-            return {"paused": True, "reason_code": "PAUSED_LOSS_STREAK", "label": "Paused: Loss Streak"}
+        if mp.get("active"):
+            return {
+                "paused": True,
+                "reason_code": "PAUSED_MANUAL",
+                "label": "Paused: Manual",
+                "by": mp.get("by"),
+                "at": mp.get("at"),
+                "note": mp.get("note"),
+            }
+        if int(lg.get("paused_until") or 0) > ts:
+            rc = str(lg.get("reason_code") or "PAUSED_DAILY_LOSS")
+            lbl = "Paused: Daily Loss" if rc == "PAUSED_DAILY_LOSS" else "Paused: Loss Streak"
+            return {"paused": True, "reason_code": rc, "label": lbl, "detail": lg.get("detail"), "paused_until": lg.get("paused_until")}
         if ev_eval is not None and ev_eval.action == "BLOCK":
             return {"paused": True, "reason_code": "EVENT_BLOCK", "label": "Paused: Event Window"}
         if shock_active:
@@ -854,6 +972,14 @@ class SignalOnlyEngine:
         TP1, TP2, SL, chase protection, event-window BLOCK rules, invalidation, and expiry.
         """
         ts_now = int(time.time() if now_ts is None else now_ts)
+        if not self.lock_manager.is_writer:
+            return {
+                "timestamp": ts_now,
+                "status": "ok",
+                "action": "standby",
+                "reason": f"STANDBY (writer lock held by {self.lock_manager.current_status.lock_holder})",
+                "mode": "SIGNAL_ONLY",
+            }
         active_sig = self.signal_logger.get_active_signal()
         if active_sig is None:
             return {"timestamp": ts_now, "status": "ok", "action": "idle", "mode": "SIGNAL_ONLY"}
@@ -925,6 +1051,10 @@ class SignalOnlyEngine:
 
         ts_now = int(time.time() if now_ts is None else now_ts)
         result: Dict[str, Any] = {"timestamp": ts_now, "status": "ok", "action": "none", "mode": "SIGNAL_ONLY"}
+        if not self.lock_manager.is_writer:
+            result["action"] = "standby"
+            result["reason"] = f"STANDBY (writer lock held by {self.lock_manager.current_status.lock_holder})"
+            return result
         bar_secs = 3600 if self.cfg.strategy.timeframe == "1h" else 900
 
         # Refresh optional live derivatives (OI & funding_rate) when PriceFeed is wired
@@ -962,6 +1092,7 @@ class SignalOnlyEngine:
 
         oi_chg = self.price_feed.get_oi_change_1h_pct(now_ts=ts_now) if self.price_feed is not None else None
         funding_pct = self.price_feed.funding_rate if self.price_feed is not None else None
+        last_oi_val = self.price_feed.open_interest if self.price_feed is not None else None
         shock_stat = self.shock_guard.evaluate(
             df_15m=df_15m,
             bar_ts=latest_bar_ts,
@@ -969,8 +1100,29 @@ class SignalOnlyEngine:
             atr_val=atr_val,
             oi_change_1h_pct=oi_chg,
             funding_rate_pct=funding_pct,
+            open_interest=last_oi_val,
+            oi_window_sec=int(getattr(self.cfg.shock, "oi_window_sec", 3600)),
         )
         self.last_shock_status = shock_stat
+        self.state_store.set_shock(
+            {
+                "active": bool(shock_stat.active),
+                "triggered_at_bar": self.shock_guard.triggered_at_bar,
+                "until_bar_ts": int(shock_stat.cooldown_until_ts or 0),
+                "triggers": list(shock_stat.triggers),
+                "last_oi": last_oi_val,
+                "last_funding": funding_pct,
+                "last_checked_ts": ts_now,
+                "range_atr_ratio": shock_stat.range_atr_ratio,
+                "move_pct": shock_stat.move_pct,
+                "oi_change_1h_pct": shock_stat.oi_change_1h_pct,
+                "funding_rate_pct": shock_stat.funding_rate_pct,
+                "oi_shock_latched": bool(self.shock_guard._oi_shock_latched),
+                "oi_shock_bar_ts": self.shock_guard._oi_shock_bar_ts,
+                "oi_shock_ref_oi": self.shock_guard._oi_shock_ref_oi,
+            },
+            now_ts=ts_now,
+        )
         if shock_stat.newly_triggered:
             self.notifier.send_message(
                 f"⚡ VOLATILITY SHOCK GUARD TRIGGERED ({self.btc_symbol})\n"
@@ -985,6 +1137,7 @@ class SignalOnlyEngine:
             still_active = self.signal_logger.get_active_signal()
             if still_active is not None and (force or self._last_slow_candle_ts != latest_bar_ts):
                 self._last_slow_candle_ts = latest_bar_ts
+                self.state_store.set_last_scan_bar_ts(latest_bar_ts, now_ts=ts_now)
                 self._record_scan_log(
                     bar_ts=latest_bar_ts,
                     regime=regime.value,
@@ -1004,6 +1157,7 @@ class SignalOnlyEngine:
             result["reason"] = f"Closed candle {latest_bar_ts} already scanned"
             return result
         self._last_slow_candle_ts = latest_bar_ts
+        self.state_store.set_last_scan_bar_ts(latest_bar_ts, now_ts=ts_now)
 
         if self.price_feed is not None and is_stale:
             result["action"] = "stale_feed"
@@ -1037,13 +1191,17 @@ class SignalOnlyEngine:
             self.last_price = live_p
 
         # Shared pre-trade checks (manual/loss pauses, volatility shock, event calendar)
+        shared_st = self.state_store.get_state(now_ts=ts_now)
+        lg_st = shared_st.get("loss_guard") or {}
+        cooldown_st = shared_st.get("cooldown") or {}
+        cd_until_shared = int(cooldown_st.get("until_bar_ts") or self.last_cooldown_until_ts or 0)
         pre_check = evaluate_shared_pre_trade_checks(
             now_ts=ts_now,
             event_eval=ev_eval,
             shock_status=shock_stat,
-            manual_pause=self.manual_paused,
-            daily_loss_paused=self.daily_loss_paused,
-            loss_streak_paused=self.loss_streak_paused,
+            manual_pause=bool((shared_st.get("manual_pause") or {}).get("active")),
+            daily_loss_paused=lg_st.get("reason_code") == "PAUSED_DAILY_LOSS" and int(lg_st.get("paused_until") or 0) > ts_now,
+            loss_streak_paused=lg_st.get("reason_code") == "PAUSED_LOSS_STREAK" and int(lg_st.get("paused_until") or 0) > ts_now,
         )
         if not pre_check.allowed:
             primary_reason = pre_check.reason_codes[0]
@@ -1077,8 +1235,8 @@ class SignalOnlyEngine:
             }
             return result
 
-        if self.cfg.strategy.signal_cooldown_bars > 0 and ts_now < self.last_cooldown_until_ts:
-            rem = self.last_cooldown_until_ts - ts_now
+        if self.cfg.strategy.signal_cooldown_bars > 0 and ts_now < cd_until_shared:
+            rem = cd_until_shared - ts_now
             result["action"] = "cooldown"
             result["reason"] = f"Cooldown active ({rem}s remaining)"
             self._record_scan_log(
@@ -1179,7 +1337,18 @@ class SignalOnlyEngine:
             min_distance_to_zone_atr=float(getattr(self.cfg.strategy, "min_distance_to_zone_atr", 0.25)),
         )
         if not plan_ok:
-            log.info("Limit-order plan skipped: %s (live=%.2f entry=%.2f zone=%s)", plan_reason, live_p, smc_sig.entry_price or 0.0, smc_sig.entry_zone)
+            log.info(
+                "Limit-order plan skipped (%s): live=%.2f bid=%s ask=%s entry=%.2f sl=%s tp1=%s zone=%s atr=%.2f",
+                plan_reason,
+                live_p,
+                bid,
+                ask,
+                smc_sig.entry_price or 0.0,
+                smc_sig.stop_loss,
+                smc_sig.take_profit,
+                smc_sig.entry_zone,
+                atr_val,
+            )
             result["action"] = "stay_flat"
             result["reason"] = plan_reason
             self._record_scan_log(
@@ -1192,7 +1361,15 @@ class SignalOnlyEngine:
                 status="SCANNED",
                 reason_codes=[plan_reason],
                 ts_now=ts_now,
-                details={"entry_price": smc_sig.entry_price, "entry_zone": smc_sig.entry_zone},
+                details={
+                    "direction": smc_sig.action,
+                    "live_price": live_p,
+                    "entry_price": smc_sig.entry_price,
+                    "stop_loss": smc_sig.stop_loss,
+                    "tp1": smc_sig.take_profit,
+                    "entry_zone": smc_sig.entry_zone,
+                    "atr": round(atr_val, 4),
+                },
             )
             self.last_diagnostic = {
                 "timestamp": ts_now,
@@ -1220,6 +1397,8 @@ class SignalOnlyEngine:
             risk_multiplier=pre_check.risk_multiplier,
             event_warning=pre_check.event_warning,
         )
+        if self.cfg.is_dev:
+            sig_doc["is_test"] = True
 
         self.signal_logger.upsert_signal(sig_doc)
         self._safe_notify_new(sig_doc)
@@ -1259,6 +1438,10 @@ class SignalOnlyEngine:
 
         now_ts = int(time.time())
         result: Dict[str, Any] = {"timestamp": now_ts, "status": "ok", "action": "none", "mode": "SIGNAL_ONLY"}
+        if not self.lock_manager.is_writer:
+            result["action"] = "standby"
+            result["reason"] = f"STANDBY (writer lock held by {self.lock_manager.current_status.lock_holder})"
+            return result
 
         try:
             if self.price_feed is not None:
@@ -1374,6 +1557,8 @@ class SignalOnlyEngine:
                 created_price=live_p,
                 atr_at_created=atr_val,
             )
+            if self.cfg.is_dev:
+                sig_doc["is_test"] = True
 
             self.signal_logger.upsert_signal(sig_doc)
             self._safe_notify_new(sig_doc)

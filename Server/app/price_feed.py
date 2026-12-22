@@ -106,7 +106,8 @@ class PriceFeed:
         self.mark_price: Optional[float] = None
         self.open_interest: Optional[float] = None
         self.funding_rate: Optional[float] = None  # Delta percentage units (e.g. 0.05 = 0.05%)
-        self._oi_history: Deque[tuple[float, float]] = deque(maxlen=4000)
+        self._oi_history: Deque[tuple[float, float]] = deque(maxlen=2000)
+        self._oi_sample_interval_sec: float = 5.0
         self.last_update_ts: Optional[float] = None
         self.exchange_ts: Optional[float] = None
         self.feed_source: str = "none"
@@ -182,9 +183,16 @@ class PriceFeed:
     def _record_oi_locked(self, oi_val: Optional[float], ts_sec: float) -> None:
         if oi_val is None or oi_val <= 0:
             return
-        self.open_interest = float(oi_val)
-        self._oi_history.append((float(ts_sec), float(oi_val)))
-        cutoff = float(ts_sec) - 7200.0  # keep 2h buffer for 1h lookback
+        val = float(oi_val)
+        ts = float(ts_sec)
+        self.open_interest = val
+        # Sample at >= 5s intervals so maxlen=2000 retains ~2.78h (>2h) even at high WS tick rates
+        if not self._oi_history or (ts - self._oi_history[-1][0]) >= self._oi_sample_interval_sec:
+            self._oi_history.append((ts, val))
+        elif ts >= self._oi_history[-1][0]:
+            # Update current 5s bucket's latest value without consuming extra deque slots
+            self._oi_history[-1] = (self._oi_history[-1][0], val)
+        cutoff = ts - 10800.0  # keep up to 3h buffer (>2h required) for 1h rolling lookback
         while len(self._oi_history) > 2 and self._oi_history[0][0] < cutoff:
             self._oi_history.popleft()
 
